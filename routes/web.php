@@ -1,0 +1,138 @@
+﻿<?php
+
+use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\CustomerController;
+use App\Http\Controllers\Admin\PackageController;
+use App\Http\Controllers\Admin\RouterController;
+use App\Http\Controllers\Admin\BillingController;
+use App\Http\Controllers\Admin\PaymentGatewayController;
+use App\Http\Controllers\Admin\SettingsController;
+use App\Http\Controllers\Admin\ReportController;
+use App\Http\Controllers\Admin\ZoneController;
+use App\Http\Controllers\Admin\ResellerController;
+use App\Http\Controllers\Admin\OltController;
+use App\Http\Controllers\InstallerController;
+use App\Http\Controllers\Auth\LoginController;
+use Illuminate\Support\Facades\Route;
+
+/*
+|--------------------------------------------------------------------------
+| Installer (runs only until app is installed)
+|--------------------------------------------------------------------------
+*/
+Route::get('/install', [InstallerController::class, 'welcome'])->name('installer.welcome');
+Route::get('/install/requirements', [InstallerController::class, 'requirements'])->name('installer.requirements');
+Route::get('/install/database', [InstallerController::class, 'databaseForm'])->name('installer.database');
+Route::post('/install/database', [InstallerController::class, 'testDatabase'])->name('installer.database.test');
+Route::get('/install/admin', [InstallerController::class, 'adminForm'])->name('installer.admin');
+Route::post('/install/admin', [InstallerController::class, 'createAdmin'])->name('installer.admin.create');
+Route::get('/install/finish', [InstallerController::class, 'finish'])->name('installer.finish');
+
+/*
+|--------------------------------------------------------------------------
+| Auth
+|--------------------------------------------------------------------------
+*/
+Route::middleware('guest')->group(function () {
+    Route::get('/login', [LoginController::class, 'show'])->name('login');
+    Route::post('/login', [LoginController::class, 'login'])->name('login.attempt');
+});
+
+Route::post('/logout', [LoginController::class, 'logout'])->middleware('auth')->name('logout');
+
+/*
+|--------------------------------------------------------------------------
+| Admin area
+|--------------------------------------------------------------------------
+*/
+Route::middleware(['auth', 'installed'])->prefix('admin')->name('admin.')->group(function () {
+    // Dashboard
+    Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+    Route::get('/widgets/poll', [DashboardController::class, 'poll'])->name('dashboard.poll');
+
+    // Routers
+    Route::resource('routers', RouterController::class);
+    Route::post('routers/{router}/test', [RouterController::class, 'testConnection'])->name('routers.test');
+    Route::get('routers/{router}/diagnose', [RouterController::class, 'diagnose'])->name('routers.diagnose');
+    Route::get('routers/{router}/profiles', [RouterController::class, 'profiles'])->name('routers.profiles');
+    Route::post('routers/{router}/sync-profiles', [RouterController::class, 'syncProfiles'])->name('routers.sync-profiles');
+    Route::get('routers/{router}/secrets', [RouterController::class, 'secrets'])->name('routers.secrets');
+    Route::get('routers/{router}/sessions', [RouterController::class, 'sessions'])->name('routers.sessions');
+    Route::get('routers/{router}/interfaces', [RouterController::class, 'interfaces'])->name('routers.interfaces');
+    Route::get('routers/{router}/dhcp', [RouterController::class, 'dhcp'])->name('routers.dhcp');
+    Route::post('routers/{router}/reboot', [RouterController::class, 'reboot'])->name('routers.reboot');
+    Route::get('routers/{router}/sync-preview', [RouterController::class, 'syncPreview'])->name('routers.sync-preview');
+    Route::post('routers/{router}/sync-push', [RouterController::class, 'syncPush'])->name('routers.sync-push');
+    Route::get('routers/{router}/mismatches', [RouterController::class, 'mismatches'])->name('routers.mismatches');
+    Route::get('routers/{router}/logs', [RouterController::class, 'logs'])->name('routers.logs');
+
+    // Packages (mandatory workflow: router -> type -> fetched profiles -> map)
+    Route::get('packages/{package}/fetch-profiles', [PackageController::class, 'fetchProfiles'])->name('packages.fetch-profiles');
+    Route::resource('packages', PackageController::class);
+    Route::post('packages/{package}/toggle', [PackageController::class, 'toggle'])->name('packages.toggle');
+
+    // Customers
+    Route::resource('customers', CustomerController::class);
+    Route::post('customers/{customer}/activate', [CustomerController::class, 'activate'])->name('customers.activate');
+    Route::post('customers/{customer}/suspend', [CustomerController::class, 'suspend'])->name('customers.suspend');
+    Route::post('customers/{customer}/unsuspend', [CustomerController::class, 'unsuspend'])->name('customers.unsuspend');
+    Route::post('customers/{customer}/disable', [CustomerController::class, 'disable'])->name('customers.disable');
+    Route::post('customers/{customer}/renew', [CustomerController::class, 'renew'])->name('customers.renew');
+    Route::post('customers/{customer}/recharge', [CustomerController::class, 'recharge'])->name('customers.recharge');
+    Route::post('customers/{customer}/disconnect', [CustomerController::class, 'disconnect'])->name('customers.disconnect');
+    Route::post('customers/{customer}/change-package', [CustomerController::class, 'changePackage'])->name('customers.change-package');
+    Route::post('customers/{customer}/change-password', [CustomerController::class, 'changePassword'])->name('customers.change-password');
+    Route::post('customers/{customer}/mark-left', [CustomerController::class, 'markLeft'])->name('customers.mark-left');
+    Route::post('customers/{customer}/restore', [CustomerController::class, 'restore'])->name('customers.restore');
+    Route::get('customers/{customer}/print', [CustomerController::class, 'print'])->name('customers.print');
+    Route::get('customers-export', [CustomerController::class, 'export'])->name('customers.export');
+    Route::post('customers-import', [CustomerController::class, 'import'])->name('customers.import');
+    Route::post('customers/bulk-action', [CustomerController::class, 'bulkAction'])->name('customers.bulk');
+
+    // Billing
+    Route::resource('invoices', BillingController::class)->only(['index', 'show', 'create', 'store']);
+    Route::post('invoices/{invoice}/pay', [BillingController::class, 'pay'])->name('invoices.pay');
+    Route::post('invoices/{invoice}/cancel', [BillingController::class, 'cancel'])->name('invoices.cancel');
+    Route::get('invoices/{invoice}/pdf', [BillingController::class, 'pdf'])->name('invoices.pdf');
+    Route::get('invoices/{invoice}/print', [BillingController::class, 'printInvoice'])->name('invoices.print');
+    Route::get('invoices/{invoice}/thermal', [BillingController::class, 'thermal'])->name('invoices.thermal');
+    Route::get('payments', [BillingController::class, 'payments'])->name('payments.index');
+    Route::post('payments/{payment}/reverse', [BillingController::class, 'reversePayment'])->name('payments.reverse');
+
+    // Transactions / Expenses
+    Route::get('transactions', [\App\Http\Controllers\Admin\TransactionController::class, 'index'])->name('transactions.index');
+    Route::resource('expenses', \App\Http\Controllers\Admin\ExpenseController::class);
+
+    // Reports
+    Route::get('reports', [ReportController::class, 'index'])->name('reports.index');
+    Route::get('reports/collection', [ReportController::class, 'collection'])->name('reports.collection');
+    Route::get('reports/revenue', [ReportController::class, 'revenue'])->name('reports.revenue');
+    Route::get('reports/due', [ReportController::class, 'due'])->name('reports.due');
+    Route::get('reports/package-sales', [ReportController::class, 'packageSales'])->name('reports.package-sales');
+
+    // Zones / Branches / Resellers
+    Route::resource('zones', ZoneController::class);
+    Route::resource('resellers', ResellerController::class);
+
+    // OLT / ONU
+    Route::resource('olt', OltController::class);
+    Route::get('onu', [OltController::class, 'onus'])->name('onu.index');
+
+    // Payment gateways
+    Route::get('gateways', [PaymentGatewayController::class, 'index'])->name('gateways.index');
+    Route::put('gateways/{gateway}', [PaymentGatewayController::class, 'update'])->name('gateways.update');
+
+    // Settings
+    Route::get('settings/{group?}', [SettingsController::class, 'index'])->name('settings.index');
+    Route::post('settings', [SettingsController::class, 'save'])->name('settings.save');
+
+    // Sync logs
+    Route::get('sync-logs', [\App\Http\Controllers\Admin\SyncLogController::class, 'index'])->name('sync-logs.index');
+
+    // Notifications
+    Route::get('notifications', [\App\Http\Controllers\Admin\NotificationController::class, 'index'])->name('notifications.index');
+    Route::post('notifications/read-all', [\App\Http\Controllers\Admin\NotificationController::class, 'readAll'])->name('notifications.read-all');
+    Route::post('notifications/{notification}/read', [\App\Http\Controllers\Admin\NotificationController::class, 'read'])->name('notifications.read');
+});
+
+Route::get('/', fn () => redirect()->route(auth()->check() ? 'admin.dashboard' : 'login'));

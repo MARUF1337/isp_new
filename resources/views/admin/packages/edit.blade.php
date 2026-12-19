@@ -1,0 +1,100 @@
+@extends('layouts.app')
+@section('title', 'Edit Package')
+
+@section('content')
+@include('admin.partials._page-header', ['title' => 'Edit: ' . $package->name, 'subtitle' => 'Profile mapping: ' . ($package->routerProfile->name ?? 'ORPHANED — profile missing on router')])
+
+<form method="POST" action="{{ route('admin.packages.update', $package) }}" class="max-w-3xl space-y-6">
+    @csrf
+    @method('PUT')
+
+    <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6">
+        <div class="grid md:grid-cols-2 gap-4">
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Package Name <span class="text-rose-500">*</span></label>
+                <input type="text" name="name" value="{{ old('name', $package->name) }}" required class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Name (Bengali)</label>
+                <input type="text" name="name_bn" value="{{ old('name_bn', $package->name_bn) }}" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">MikroTik Router <span class="text-rose-500">*</span></label>
+                <select name="router_id" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+                    @foreach($routers as $router)
+                        <option value="{{ $router->id }}" @selected(old('router_id', $package->router_id) == $router->id)>{{ $router->name }} ({{ $router->host }})</option>
+                    @endforeach
+                </select>
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Connection Type</label>
+                <select name="connection_type" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+                    <option value="pppoe" @selected(old('connection_type', $package->connection_type) === 'pppoe')>PPPoE</option>
+                    <option value="hotspot" @selected(old('connection_type', $package->connection_type) === 'hotspot')>Hotspot</option>
+                </select>
+                <p class="mt-1 text-xs text-gray-500">Mapped profile: <span class="font-mono">{{ $package->routerProfile->name ?? 'none' }}</span></p>
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Download Speed (Kbps) <span class="text-rose-500">*</span></label>
+                <input type="number" name="download_speed" value="{{ old('download_speed', $package->download_speed) }}" min="1" required class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Upload Speed (Kbps) <span class="text-rose-500">*</span></label>
+                <input type="number" name="upload_speed" value="{{ old('upload_speed', $package->upload_speed) }}" min="1" required class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Monthly Price (BDT) <span class="text-rose-500">*</span></label>
+                <input type="number" name="monthly_price" value="{{ old('monthly_price', $package->monthly_price) }}" min="0" step="0.01" required class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Reseller Price (BDT)</label>
+                <input type="number" name="reseller_price" value="{{ old('reseller_price', $package->reseller_price) }}" min="0" step="0.01" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Installation Charge (BDT)</label>
+                <input type="number" name="installation_charge" value="{{ old('installation_charge', $package->installation_charge) }}" min="0" step="0.01" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Validity</label>
+                    <input type="number" name="validity" value="{{ old('validity', $package->validity) }}" min="1" required class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Unit</label>
+                    <select name="validity_unit" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+                        <option value="days" @selected(old('validity_unit', $package->validity_unit) === 'days')>Days</option>
+                        <option value="months" @selected(old('validity_unit', $package->validity_unit) === 'months')>Months</option>
+                    </select>
+                </div>
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Discount (%)</label>
+                <input type="number" name="discount_percentage" value="{{ old('discount_percentage', $package->discount_percentage) }}" min="0" max="100" step="0.01" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">VAT (%)</label>
+                <input type="number" name="vat_percentage" value="{{ old('vat_percentage', $package->vat_percentage) }}" min="0" max="100" step="0.01" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            </div>
+        </div>
+        <div class="mt-4">
+            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Description</label>
+            <textarea name="description" rows="2" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">{{ old('description', $package->description) }}</textarea>
+        </div>
+        <div class="mt-4 flex items-center gap-6">
+            <label class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                <input type="hidden" name="is_active" value="0">
+                <input type="checkbox" name="is_active" value="1" @checked(old('is_active', $package->is_active)) class="rounded border-gray-300 text-sky-600"> Active
+            </label>
+            <label class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                <input type="hidden" name="show_in_portal" value="0">
+                <input type="checkbox" name="show_in_portal" value="1" @checked(old('show_in_portal', $package->show_in_portal)) class="rounded border-gray-300 text-sky-600"> Visible in customer portal
+            </label>
+        </div>
+    </div>
+
+    <div class="flex items-center gap-3">
+        <button type="submit" class="inline-flex items-center gap-2 px-5 py-2.5 bg-sky-600 text-white text-sm font-medium rounded-lg hover:bg-sky-700"><i data-lucide="save" class="w-4 h-4"></i>Update Package</button>
+        <a href="{{ route('admin.packages.index') }}" class="text-sm text-gray-500 hover:text-gray-700 dark:hover:text-gray-300">Cancel</a>
+    </div>
+</form>
+@endsection
