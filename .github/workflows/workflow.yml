@@ -71,6 +71,6 @@ jobs:
             **/node_modules/**
             **/vendor/**
             # **/public/assets/**
-            **public/assets/libs/highchart/examples/**
-            **public/assets/libs/highchart/exporting-server/**
+            # **public/assets/libs/highchart/examples/**
+            # **public/assets/libs/highchart/exporting-server/**
             .env*
