@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\CustomerController;
@@ -100,8 +100,8 @@ Route::middleware(['auth', 'installed'])->prefix('admin')->name('admin.')->group
     Route::post('payments/{payment}/reverse', [BillingController::class, 'reversePayment'])->name('payments.reverse');
 
     // Transactions / Expenses
-    Route::get('transactions', [\App\Http\Controllers\Admin\TransactionController::class, 'index'])->name('transactions.index');
-    Route::resource('expenses', \App\Http\Controllers\Admin\ExpenseController::class);
+    Route::get('transactions', [TransactionController::class, 'index'])->name('transactions.index');
+    Route::resource('expenses', ExpenseController::class);
 
     // Reports
     Route::get('reports', [ReportController::class, 'index'])->name('reports.index');
@@ -127,12 +127,12 @@ Route::middleware(['auth', 'installed'])->prefix('admin')->name('admin.')->group
     Route::post('settings', [SettingsController::class, 'save'])->name('settings.save');
 
     // Sync logs
-    Route::get('sync-logs', [\App\Http\Controllers\Admin\SyncLogController::class, 'index'])->name('sync-logs.index');
+    Route::get('sync-logs', [SyncLogController::class, 'index'])->name('sync-logs.index');
 
     // Notifications
-    Route::get('notifications', [\App\Http\Controllers\Admin\NotificationController::class, 'index'])->name('notifications.index');
-    Route::post('notifications/read-all', [\App\Http\Controllers\Admin\NotificationController::class, 'readAll'])->name('notifications.read-all');
-    Route::post('notifications/{notification}/read', [\App\Http\Controllers\Admin\NotificationController::class, 'read'])->name('notifications.read');
+    Route::get('notifications', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::post('notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
+    Route::post('notifications/{notification}/read', [NotificationController::class, 'read'])->name('notifications.read');
 });
 
 Route::get('/', fn () => redirect()->route(auth()->check() ? 'admin.dashboard' : 'login'));
