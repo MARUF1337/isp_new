@@ -17,19 +17,19 @@
 
     @foreach($stats as $stat)
         <a href="{{ route($stat['route'], $stat['params']) }}" class="block group">
-            <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5 hover:border-primary-300 dark:hover:border-primary-700 transition-colors">
+            <div class="bg-slate-900/60 backdrop-blur-lg rounded-2xl border border-slate-700/50 p-5 hover:border-cyan-500/50 transition-all hover:shadow-[0_0_20px_-5px_rgba(6,182,212,0.3)]">
                 <div class="flex items-start justify-between">
                     <div>
-                        <p class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ $stat['label'] }}</p>
-                        <p class="text-3xl font-bold text-gray-900 dark:text-white mt-1">{{ number_format($stat['value']) }}</p>
+                        <p class="text-sm font-medium text-slate-400">{{ $stat['label'] }}</p>
+                        <p class="text-3xl font-bold text-white mt-1">{{ number_format($stat['value']) }}</p>
                     </div>
-                    <div class="w-12 h-12 rounded-xl bg-{{$stat['color']}}-100 dark:bg-{{$stat['color']}}-900/30 flex items-center justify-center">
-                        <i data-lucide="{{ $stat['icon'] }}" class="w-6 h-6 text-{{$stat['color']}}-600 dark:text-{{$stat['color']}}-400"></i>
+                    <div class="w-12 h-12 rounded-xl bg-{{$stat['color']}}-900/30 flex items-center justify-center">
+                        <i data-lucide="{{ $stat['icon'] }}" class="w-6 h-6 text-{{$stat['color']}}-400"></i>
                     </div>
                 </div>
-                <div class="mt-4 pt-4 border-t border-gray-100 dark:border-gray-700 flex items-center justify-between">
-                    <span class="text-xs text-gray-500 dark:text-gray-400">Click for details</span>
-                    <i data-lucide="arrow-right" class="w-4 h-4 text-gray-400 group-hover:text-primary-600 transition-colors"></i>
+                <div class="mt-4 pt-4 border-t border-slate-700/50 flex items-center justify-between">
+                    <span class="text-xs text-slate-500">Click for details</span>
+                    <i data-lucide="arrow-right" class="w-4 h-4 text-slate-500 group-hover:text-cyan-400 transition-colors"></i>
                 </div>
             </div>
         </a>
