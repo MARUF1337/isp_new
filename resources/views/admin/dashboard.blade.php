@@ -49,14 +49,14 @@
     @endphp
 
     @foreach($billing as $stat)
-        <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
+        <div class="bg-slate-900/60 backdrop-blur-lg rounded-2xl border border-slate-700/50 p-5">
             <div class="flex items-start justify-between">
                 <div>
-                    <p class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ $stat['label'] }}</p>
-                    <p class="text-3xl font-bold text-gray-900 dark:text-white mt-1">{{ $stat['value'] }}</p>
+                    <p class="text-sm font-medium text-slate-400">{{ $stat['label'] }}</p>
+                    <p class="text-3xl font-bold text-white mt-1">{{ $stat['value'] }}</p>
                 </div>
-                <div class="w-12 h-12 rounded-xl bg-{{$stat['color']}}-100 dark:bg-{{$stat['color']}}-900/30 flex items-center justify-center">
-                    <i data-lucide="{{ $stat['icon'] }}" class="w-6 h-6 text-{{$stat['color']}}-600 dark:text-{{$stat['color']}}-400"></i>
+                <div class="w-12 h-12 rounded-xl bg-{{$stat['color']}}-900/30 flex items-center justify-center">
+                    <i data-lucide="{{ $stat['icon'] }}" class="w-6 h-6 text-{{$stat['color']}}-400"></i>
                 </div>
             </div>
         </div>
@@ -75,14 +75,14 @@
 
     @foreach($network as $stat)
         <a href="#" class="block">
-            <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
+            <div class="bg-slate-900/60 backdrop-blur-lg rounded-2xl border border-slate-700/50 p-5 hover:border-cyan-500/50 transition-all">
                 <div class="flex items-start justify-between">
                     <div>
-                        <p class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ $stat['label'] }}</p>
-                        <p class="text-3xl font-bold text-gray-900 dark:text-white mt-1">{{ $stat['value'] }}</p>
+                        <p class="text-sm font-medium text-slate-400">{{ $stat['label'] }}</p>
+                        <p class="text-3xl font-bold text-white mt-1">{{ $stat['value'] }}</p>
                     </div>
-                    <div class="w-12 h-12 rounded-xl bg-{{$stat['color']}}-100 dark:bg-{{$stat['color']}}-900/30 flex items-center justify-center">
-                        <i data-lucide="{{ $stat['icon'] }}" class="w-6 h-6 text-{{$stat['color']}}-600 dark:text-{{$stat['color']}}-400"></i>
+                    <div class="w-12 h-12 rounded-xl bg-{{$stat['color']}}-900/30 flex items-center justify-center">
+                        <i data-lucide="{{ $stat['icon'] }}" class="w-6 h-6 text-{{$stat['color']}}-400"></i>
                     </div>
                 </div>
             </div>
@@ -93,60 +93,60 @@
 <!-- Charts Row -->
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
     <!-- Daily Collection -->
-    <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
-        <h3 class="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center justify-between">
+    <div class="bg-slate-900/60 backdrop-blur-lg rounded-2xl border border-slate-700/50 p-5">
+        <h3 class="text-lg font-semibold text-white mb-4 flex items-center justify-between">
             Daily Collection (Last 14 Days)
-            <span class="text-xs text-gray-500 dark:text-gray-400" id="chartTimestamp">Updated: {{ now()->format('h:i:s A') }}</span>
+            <span class="text-xs text-slate-400" id="chartTimestamp">Updated: {{ now()->format('h:i:s A') }}</span>
         </h3>
         <canvas id="dailyCollectionChart" height="300"></canvas>
     </div>
 
     <!-- Monthly Revenue -->
-    <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
-        <h3 class="text-lg font-semibold text-gray-900 dark:text-white mb-4">Monthly Revenue (This Year)</h3>
+    <div class="bg-slate-900/60 backdrop-blur-lg rounded-2xl border border-slate-700/50 p-5">
+        <h3 class="text-lg font-semibold text-white mb-4">Monthly Revenue (This Year)</h3>
         <canvas id="monthlyRevenueChart" height="300"></canvas>
     </div>
 
     <!-- Customer Growth -->
-    <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
-        <h3 class="text-lg font-semibold text-gray-900 dark:text-white mb-4">Customer Growth (Last 14 Days)</h3>
+    <div class="bg-slate-900/60 backdrop-blur-lg rounded-2xl border border-slate-700/50 p-5">
+        <h3 class="text-lg font-semibold text-white mb-4">Customer Growth (Last 14 Days)</h3>
         <canvas id="customerGrowthChart" height="300"></canvas>
     </div>
 
     <!-- Package Distribution -->
-    <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
-        <h3 class="text-lg font-semibold text-gray-900 dark:text-white mb-4">Package Distribution</h3>
+    <div class="bg-slate-900/60 backdrop-blur-lg rounded-2xl border border-slate-700/50 p-5">
+        <h3 class="text-lg font-semibold text-white mb-4">Package Distribution</h3>
         <canvas id="packageDistributionChart" height="300"></canvas>
     </div>
 </div>
 
 <!-- Recent Activity -->
-<div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700">
-    <div class="p-5 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
-        <h3 class="text-lg font-semibold text-gray-900 dark:text-white">Recent Payments</h3>
-        <a href="{{ route('admin.payments.index') }}" class="text-sm text-primary-600 hover:underline">View All</a>
+<div class="bg-slate-900/60 backdrop-blur-lg rounded-2xl border border-slate-700/50 overflow-hidden">
+    <div class="p-5 border-b border-slate-700/50 flex items-center justify-between">
+        <h3 class="text-lg font-semibold text-white">Recent Payments</h3>
+        <a href="{{ route('admin.payments.index') }}" class="text-sm text-cyan-400 hover:underline">View All</a>
     </div>
     <div class="overflow-x-auto">
         <table class="w-full">
-            <thead class="bg-gray-50 dark:bg-gray-700/50">
+            <thead class="bg-slate-800/50">
                 <tr>
-                    <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Payment #</th>
-                    <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Customer</th>
-                    <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Amount</th>
-                    <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Method</th>
-                    <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Date</th>
-                    <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Collector</th>
+                    <th class="px-4 py-3 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Payment #</th>
+                    <th class="px-4 py-3 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Customer</th>
+                    <th class="px-4 py-3 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Amount</th>
+                    <th class="px-4 py-3 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Method</th>
+                    <th class="px-4 py-3 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Date</th>
+                    <th class="px-4 py-3 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Collector</th>
                 </tr>
             </thead>
-            <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
+            <tbody class="divide-y divide-slate-700/50">
                 @foreach($recentPayments ?? \App\Models\Payment::with('customer', 'collector')->latest()->limit(10)->get() as $payment)
-                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-700/50">
-                        <td class="px-4 py-3 text-sm font-medium text-gray-900 dark:text-white">{{ $payment->payment_number }}</td>
-                        <td class="px-4 py-3 text-sm text-gray-700 dark:text-gray-300">{{ $payment->customer->full_name }} <span class="text-gray-400">({{ $payment->customer->customer_id }})</span></td>
-                        <td class="px-4 py-3 text-sm font-semibold text-gray-900 dark:text-white">৳{{ number_format($payment->amount, 2) }}</td>
-                        <td class="px-4 py-3 text-sm text-gray-500 dark:text-gray-400 capitalize">{{ $payment->payment_method }}</td>
-                        <td class="px-4 py-3 text-sm text-gray-500 dark:text-gray-400">{{ $payment->payment_date->format('d M Y') }}</td>
-                        <td class="px-4 py-3 text-sm text-gray-500 dark:text-gray-400">{{ $payment->collector->name ?? 'N/A' }}</td>
+                    <tr class="hover:bg-slate-800/30 transition-colors">
+                        <td class="px-4 py-3 text-sm font-medium text-white">{{ $payment->payment_number }}</td>
+                        <td class="px-4 py-3 text-sm text-slate-300">{{ $payment->customer->full_name }} <span class="text-slate-500">({{ $payment->customer->customer_id }})</span></td>
+                        <td class="px-4 py-3 text-sm font-semibold text-white">৳{{ number_format($payment->amount, 2) }}</td>
+                        <td class="px-4 py-3 text-sm text-slate-400 capitalize">{{ $payment->payment_method }}</td>
+                        <td class="px-4 py-3 text-sm text-slate-400">{{ $payment->payment_date->format('d M Y') }}</td>
+                        <td class="px-4 py-3 text-sm text-slate-400">{{ $payment->collector->name ?? 'N/A' }}</td>
                     </tr>
                 @endforeach
             </tbody>

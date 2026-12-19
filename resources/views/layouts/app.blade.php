@@ -2,6 +2,7 @@
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="{{ session('theme', 'light') === 'dark' ? 'dark' : '' }}">
 <head>
     <meta charset="utf-8">
+    <style>[x-cloak] { display: none !important; }</style>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ config('app.name', 'MINJU ISP BILLING') }} - @yield('title')</title>
@@ -158,11 +159,14 @@
                             <span class="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-white text-xs rounded-full flex items-center justify-center">{{ auth()->check() ? \App\Models\Notification::where('notifiable_id', auth()->id())->whereNull('read_at')->count() : 0 }}</span>
                         </button>
                         
-                        <div x-show="showNotifications" @click.outside="showNotifications = false"
-                            class="absolute right-0 mt-2 w-80 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 py-2 hidden"
+                        <div x-cloak x-show="showNotifications" @click.outside="showNotifications = false"
+                            class="absolute right-0 mt-2 w-80 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 py-2"
                             x-transition:enter="transition ease-out duration-100"
                             x-transition:enter-start="opacity-0 transform -translate-y-1"
                             x-transition:enter-end="opacity-100 transform translate-y-0"
+                            x-transition:leave="transition ease-in duration-75"
+                            x-transition:leave-start="opacity-100"
+                            x-transition:leave-end="opacity-0"
                             role="menu">
                             <div class="px-4 py-2 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
                                 <h3 class="font-semibold">Notifications</h3>
@@ -191,9 +195,14 @@
                             <i data-lucide="chevron-down" class="w-4 h-4 hidden md:block"></i>
                         </button>
 
-                        <div x-show="showUserMenu" @click.outside="showUserMenu = false"
-                            class="absolute right-0 mt-2 w-48 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 py-1 hidden"
+                        <div x-cloak x-show="showUserMenu" @click.outside="showUserMenu = false"
+                            class="absolute right-0 mt-2 w-48 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 py-1"
                             x-transition:enter="transition ease-out duration-100"
+                            x-transition:enter-start="opacity-0 transform -translate-y-1"
+                            x-transition:enter-end="opacity-100 transform translate-y-0"
+                            x-transition:leave="transition ease-in duration-75"
+                            x-transition:leave-start="opacity-100"
+                            x-transition:leave-end="opacity-0"
                             role="menu">
                             <a href="#" class="block px-4 py-2 text-sm hover:bg-gray-100 dark:hover:bg-gray-700"><i data-lucide="user" class="w-4 h-4 inline mr-2"></i>Profile</a>
                             <a href="#" class="block px-4 py-2 text-sm hover:bg-gray-100 dark:hover:bg-gray-700"><i data-lucide="settings" class="w-4 h-4 inline mr-2"></i>Settings</a>
