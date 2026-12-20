@@ -40,6 +40,12 @@ class RouterController extends Controller
     public function store(Request $request)
     {
         $data = $this->validated($request);
+        
+        // Handle optional fields explicitly
+        $data['dns_name'] = $data['dns_name'] ?? null;
+        $data['winbox_port'] = $data['winbox_port'] ?? null;
+        $data['web_port'] = $data['web_port'] ?? null;
+        
         $data['password_encrypted'] = Crypt::encryptString($data['password']);
         unset($data['password']);
 
