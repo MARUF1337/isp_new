@@ -13,6 +13,7 @@ use App\Http\Controllers\Admin\SyncLogController;
 use App\Http\Controllers\Admin\NotificationController;
 use App\Http\Controllers\Admin\ReportController;
 use App\Http\Controllers\Admin\ZoneController;
+use App\Http\Controllers\Admin\SubZoneController;
 use App\Http\Controllers\Admin\ResellerController;
 use App\Http\Controllers\Admin\OltController;
 use App\Http\Controllers\InstallerController;
@@ -134,7 +135,16 @@ Route::middleware(['auth', 'installed'])->prefix('admin')->name('admin.')->group
     Route::get('reports/recharge-history', [BillingController::class, 'payments'])->name('reports.recharge-history');
 
     // Zones / Branches / Resellers
+    Route::get('zones/export', [ZoneController::class, 'export'])->name('zones.export');
+    Route::post('zones/import', [ZoneController::class, 'import'])->name('zones.import');
+    Route::get('zones/{zone}/customers', [ZoneController::class, 'zoneCustomers'])->name('zones.customers');
     Route::resource('zones', ZoneController::class);
+
+    // Sub Zones
+    Route::get('subzones/export', [SubZoneController::class, 'export'])->name('subzones.export');
+    Route::post('subzones/import', [SubZoneController::class, 'import'])->name('subzones.import');
+    Route::get('subzones/{subZone}/customers', [SubZoneController::class, 'subZoneCustomers'])->name('subzones.customers');
+    Route::resource('subzones', SubZoneController::class)->only(['index', 'store', 'update', 'destroy']);
     Route::resource('resellers', ResellerController::class);
 
     // OLT / ONU

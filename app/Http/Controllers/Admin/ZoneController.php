@@ -7,14 +7,18 @@ use App\Models\Branch;
 use App\Models\SubZone;
 use App\Models\Zone;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Maatwebsite\Excel\Facades\Excel;
+use App\Imports\ZonesImport;
+use App\Exports\ZonesExport;
 
 class ZoneController extends Controller
 {
     public function index()
     {
         return view('admin.zones.index', [
-            'zones' => Zone::withCount(['branches', 'customers'])->orderBy('name')->paginate(20),
+            'zones' => Zone::withCount(['branches', 'customers'])->orderBy('name')->paginate(50),
         ]);
     }
 
@@ -25,7 +29,12 @@ class ZoneController extends Controller
 
     public function store(Request $request)
     {
-        Zone::create($this->validated($request));
+        $data = $this->validated($request);
+        $zone = Zone::create($data);
+
+        if ($request->wantsJson()) {
+            return response()->json(['ok' => true, 'message' => 'Zone created.', 'zone' => $zone]);
+        }
 
         return redirect()->route('admin.zones.index')->with('success', 'Zone created.');
     }
@@ -44,7 +53,12 @@ class ZoneController extends Controller
 
     public function update(Request $request, Zone $zone)
     {
-        $zone->update($this->validated($request, $zone->id));
+        $data = $this->validated($request, $zone->id);
+        $zone->update($data);
+
+        if ($request->wantsJson()) {
+            return response()->json(['ok' => true, 'message' => 'Zone updated.', 'zone' => $zone]);
+        }
 
         return redirect()->route('admin.zones.index')->with('success', 'Zone updated.');
     }
@@ -52,12 +66,51 @@ class ZoneController extends Controller
     public function destroy(Zone $zone)
     {
         if ($zone->customers()->exists()) {
+            if (request()->wantsJson()) {
+                return response()->json(['ok' => false, 'message' => 'Zone has customers assigned. Reassign them first.'], 422);
+            }
             return back()->withErrors(['delete' => 'Zone has customers assigned. Reassign them first.']);
         }
 
         $zone->delete();
 
+        if (request()->wantsJson()) {
+            return response()->json(['ok' => true, 'message' => 'Zone deleted.']);
+        }
+
         return redirect()->route('admin.zones.index')->with('success', 'Zone deleted.');
+    }
+
+    /** Get customers in a zone (for count click). */
+    public function zoneCustomers(Zone $zone)
+    {
+        $customers = $zone->customers()
+            ->with('package')
+            ->orderBy('full_name')
+            ->get(['id', 'customer_id', 'full_name', 'pppoe_username', 'phone_primary', 'status', 'expiration_date', 'previous_due', 'package_id']);
+
+        return response()->json(['ok' => true, 'zone' => $zone->name, 'customers' => $customers]);
+    }
+
+    /** Export zones to Excel. */
+    public function export()
+    {
+        return Excel::download(new ZonesExport, 'zones_' . now()->format('Ymd_His') . '.xlsx');
+    }
+
+    /** Import zones from Excel. */
+    public function import(Request $request)
+    {
+        $request->validate([
+            'file' => 'required|file|mimes:xlsx,xls,csv|max:2048',
+        ]);
+
+        try {
+            Excel::import(new ZonesImport, $request->file('file'));
+            return response()->json(['ok' => true, 'message' => 'Zones imported successfully.']);
+        } catch (\Exception $e) {
+            return response()->json(['ok' => false, 'message' => 'Import failed: ' . $e->getMessage()], 422);
+        }
     }
 
     /** Branch create inside a zone. */

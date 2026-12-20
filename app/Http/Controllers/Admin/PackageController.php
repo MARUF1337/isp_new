@@ -14,13 +14,82 @@ class PackageController extends Controller
 {
     public function __construct(protected ProvisioningService $mikrotik) {}
 
-    public function index()
+    public function index(Request $request)
     {
+        $query = Package::with(['router', 'routerProfile'])->withCount('customers');
+
+        // Text search
+        if ($search = $request->input('search')) {
+            $query->where(function ($q) use ($search) {
+                $q->where('name', 'like', "%{$search}%")
+                  ->orWhere('connection_type', 'like', "%{$search}%")
+                  ->orWhereHas('router', fn ($r) => $r->where('name', 'like', "%{$search}%"));
+            });
+        }
+
+        // Filter: server
+        if ($server = $request->input('server')) {
+            $query->where('router_id', $server);
+        }
+
+        // Filter: protocol
+        if ($protocol = $request->input('protocol')) {
+            $query->where('connection_type', $protocol);
+        }
+
+        // Filter: speed (download_speed in Kbps)
+        if ($speed = $request->input('speed')) {
+            $query->where('download_speed', $speed);
+        }
+
+        // Filter: validity
+        if ($validity = $request->input('validity')) {
+            $query->where('validity', $validity);
+        }
+
+        // Filter: price range
+        if ($minPrice = $request->input('min_price')) {
+            $query->where('monthly_price', '>=', $minPrice);
+        }
+        if ($maxPrice = $request->input('max_price')) {
+            $query->where('monthly_price', '<=', $maxPrice);
+        }
+
+        // Sort
+        $sort = $request->input('sort', 'name');
+        $dir = $request->input('dir', 'asc');
+        $allowed = ['id', 'name', 'connection_type', 'download_speed', 'monthly_price', 'validity', 'volume', 'customers_count', 'privacy', 'is_active'];
+        if (in_array($sort, $allowed)) {
+            $query->orderBy($sort, $dir);
+        } else {
+            $query->orderBy('name', 'asc');
+        }
+
+        $perPage = $request->input('per_page', 10);
+        $packages = $query->paginate($perPage)->withQueryString();
+
+        // Filter options
+        $routers = Router::where('is_enabled', true)->orderBy('name')->get(['id', 'name']);
+        $speeds = Package::distinct()->whereNotNull('download_speed')->orderBy('download_speed')->pluck('download_speed');
+        $validities = Package::distinct()->whereNotNull('validity')->orderBy('validity')->pluck('validity');
+
         return view('admin.packages.index', [
-            'packages' => Package::with(['router', 'routerProfile'])
-                ->withCount('customers')
-                ->orderBy('name')
-                ->paginate(20),
+            'packages' => $packages,
+            'routers' => $routers,
+            'speeds' => $speeds,
+            'validities' => $validities,
+            'filters' => [
+                'server' => $request->input('server', ''),
+                'protocol' => $request->input('protocol', ''),
+                'speed' => $request->input('speed', ''),
+                'validity' => $request->input('validity', ''),
+                'min_price' => $request->input('min_price', ''),
+                'max_price' => $request->input('max_price', ''),
+                'search' => $request->input('search', ''),
+            ],
+            'sort' => $sort,
+            'dir' => $dir,
+            'perPage' => $perPage,
         ]);
     }
 
@@ -54,6 +123,13 @@ class PackageController extends Controller
 
     public function store(Request $request)
     {
+        // Convert Mbps to Kbps and GB to volume string
+        $request->merge([
+            'download_speed' => (int) $request->input('speed_mbps', 10) * 1000,
+            'upload_speed' => (int) $request->input('speed_mbps', 10) * 1000,
+            'volume' => ($gb = $request->input('volume_gb')) && $gb > 0 ? $gb . 'GB' : 'Unlimited',
+        ]);
+
         $data = $this->validated($request);
 
         // Verify the profile actually exists on the router
@@ -132,15 +208,20 @@ class PackageController extends Controller
         return $request->validate([
             'name' => 'required|string|max:255',
             'name_bn' => 'nullable|string|max:255',
+            'color' => 'nullable|string|max:7',
             'router_id' => 'required|exists:routers,id',
             'connection_type' => 'required|in:pppoe,hotspot',
             'download_speed' => 'required|integer|min:1',
             'upload_speed' => 'required|integer|min:1',
             'monthly_price' => 'required|numeric|min:0',
+            'otc' => 'nullable|numeric|min:0',
             'reseller_price' => 'nullable|numeric|min:0',
             'installation_charge' => 'nullable|numeric|min:0',
             'validity' => 'required|integer|min:1',
+            'validity_hour' => 'nullable|integer|min:0|max:23',
             'validity_unit' => 'required|in:days,months',
+            'volume' => 'nullable|string|max:50',
+            'privacy' => 'required|in:private,public',
             'discount_percentage' => 'nullable|numeric|min:0|max:100',
             'vat_percentage' => 'nullable|numeric|min:0|max:100',
             'description' => 'nullable|string|max:1000',

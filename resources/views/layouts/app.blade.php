@@ -208,7 +208,7 @@
                                 ['title' => 'Mikrotik', 'href' => $R('admin.routers.index')],
                                 ['title' => 'Package Plan', 'href' => $R('admin.packages.index')],
                                 ['title' => 'Zone', 'href' => $R('admin.zones.index')],
-                                ['title' => 'Sub Zone', 'href' => $R('admin.zones.index', ['view' => 'subzone'])],
+                                ['title' => 'Sub Zone', 'href' => $R('admin.subzones.index')],
                                 ['title' => 'Import Client', 'href' => $R('admin.customers.index', ['action' => 'import'])],
                                 ['title' => 'Server Bind', 'href' => $R('admin.routers.index', ['view' => 'bind'])],
                                 ['title' => 'Server OLT', 'href' => $R('admin.olt.index')],

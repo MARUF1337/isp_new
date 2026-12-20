@@ -68,6 +68,24 @@
                 </div>
             </div>
             <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Color</label>
+                <div class="flex items-center gap-2">
+                    <input type="color" name="color" value="{{ old('color', $package->color ?? '#3b82f6') }}" class="w-10 h-10 rounded cursor-pointer border border-gray-300 dark:border-gray-600">
+                    <span class="text-xs text-gray-500">Color square shown in package list</span>
+                </div>
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Volume</label>
+                <input type="text" name="volume" value="{{ old('volume', $package->volume ?? 'Unlimited') }}" placeholder="e.g. Unlimited, 100GB" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Privacy <span class="text-rose-500">*</span></label>
+                <select name="privacy" required class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+                    <option value="private" @selected(old('privacy', $package->privacy ?? 'private') === 'private')>Private</option>
+                    <option value="public" @selected(old('privacy', $package->privacy) === 'public')>Public</option>
+                </select>
+            </div>
+            <div>
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Discount (%)</label>
                 <input type="number" name="discount_percentage" value="{{ old('discount_percentage', $package->discount_percentage) }}" min="0" max="100" step="0.01" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
             </div>

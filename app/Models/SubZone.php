@@ -12,6 +12,7 @@ class SubZone extends Model
     use SoftDeletes;
 
     protected $fillable = [
+        'zone_id',
         'branch_id',
         'name',
         'name_bn',
@@ -28,6 +29,11 @@ class SubZone extends Model
     public function branch(): BelongsTo
     {
         return $this->belongsTo(Branch::class);
+    }
+
+    public function zone(): BelongsTo
+    {
+        return $this->belongsTo(Zone::class);
     }
 
     public function customers(): HasMany
