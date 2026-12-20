@@ -3,12 +3,14 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Customer;
 use App\Models\Router;
 use App\Models\RouterProfile;
 use App\Models\RouterSyncLog;
 use App\Services\MikroTik\MikroTikException;
 use App\Services\MikroTik\ProvisioningService;
 use App\Services\MikroTik\RouterManager;
+use App\Services\MikroTik\RouterOsApi;
 use App\Services\MikroTik\SyncService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
@@ -230,9 +232,12 @@ class RouterController extends Controller
         return $request->validate([
             'name' => 'required|string|max:255',
             'host' => 'required|string|max:255',
+            'dns_name' => 'nullable|string|max:255',
             'protocol' => ['required', Rule::in(['api', 'api-ssl'])],
             // ANY custom port allowed; defaults 8728/8729 suggested in UI
             'port' => 'required|integer|min:1|max:65535',
+            'winbox_port' => 'nullable|integer|min:1|max:65535',
+            'web_port' => 'nullable|integer|min:1|max:65535',
             'username' => 'required|string|max:64',
             'password' => $ignoreId ? 'nullable|string' : 'required|string',
             'zone_id' => 'nullable|exists:zones,id',
@@ -241,5 +246,229 @@ class RouterController extends Controller
             'connection_timeout' => 'required|integer|min:1|max:120',
             'is_enabled' => 'nullable|boolean',
         ]);
+    }
+
+    /* ------------------------------------------------------------------
+     | Server Mikrotik management (list actions)
+     * --------------------------------------------------------------- */
+
+    /** Live ping for every server: TCP connect latency + API auth check. */
+    public function ping()
+    {
+        $routers = Router::where('is_enabled', true)->get();
+        $out = [];
+
+        foreach ($routers as $router) {
+            $tcpStart = microtime(true);
+            $tcp = RouterOsApi::tcpTest($router->host, (int) $router->port, 3);
+            $pingMs = $tcp['ok'] ? round((microtime(true) - $tcpStart) * 1000, 3) : null;
+
+            $apiOk = false;
+            $apiMessage = 'API not connected';
+
+            if ($tcp['ok']) {
+                try {
+                    $api = RouterManager::api($router);
+                    $api->disconnect();
+                    $apiOk = true;
+                    $apiMessage = 'API connected';
+                } catch (MikroTikException $e) {
+                    $apiMessage = $e->getMessage();
+                }
+            }
+
+            $online = $tcp['ok'] && $apiOk;
+            if ($router->is_online !== $online) {
+                $router->update(['is_online' => $online, 'last_connected_at' => $online ? now() : $router->last_connected_at]);
+            }
+
+            $out[] = [
+                'id' => $router->id,
+                'online' => $online,
+                'ping_ms' => $pingMs,
+                'api_ok' => $apiOk,
+                'message' => $apiMessage,
+            ];
+        }
+
+        return response()->json(['ok' => true, 'servers' => $out]);
+    }
+
+    /** Flush DNS cache on the router (after English confirmation). */
+    public function dnsFlush(Request $request, Router $router)
+    {
+        $request->validate(['confirm' => 'required|accepted']);
+
+        try {
+            $api = RouterManager::api($router);
+            $res = $api->command('/ip/dns/cache/flush');
+            $api->disconnect();
+
+            $failed = is_array($res) && isset($res[0]['!trap']);
+
+            return response()->json([
+                'ok' => ! $failed,
+                'message' => $failed
+                    ? ($res[0]['message'] ?? 'DNS flush failed.')
+                    : 'DNS cache flushed successfully on ' . $router->name . '.',
+            ]);
+        } catch (MikroTikException $e) {
+            return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
+        }
+    }
+
+    /** Create a backup on the router and stream it to the browser. */
+    public function backup(Router $router)
+    {
+        try {
+            $api = RouterManager::api($router);
+
+            $file = 'minju-' . preg_replace('/[^A-Za-z0-9_-]/', '_', $router->name) . '-' . now()->format('Ymd-His');
+            $api->command('/system/backup/save', ['=name=' . $file]);
+
+            // RouterOS writes the file asynchronously; poll for it briefly.
+            $path = null;
+            for ($i = 0; $i < 10; $i++) {
+                usleep(300000);
+                $files = $api->command('/file/print', [], ['?name=' . $file . '.backup']) ?? [];
+                if (isset($files[0]['name'])) {
+                    $path = $files[0]['name'];
+                    break;
+                }
+            }
+
+            if ($path === null) {
+                $api->disconnect();
+
+                return response()->json(['ok' => false, 'message' => 'Backup file was not created on the router.'], 422);
+            }
+
+            $content = $api->command('/file/get', ['=.id=' . $path, '=contents=']);
+            $api->disconnect();
+
+            // Some RouterOS builds refuse inline content; fall back to export text.
+            $data = is_array($content) ? ($content[0]['contents'] ?? null) : null;
+
+            if ($data === null) {
+                return response()->json(['ok' => false, 'message' => 'Router did not return backup contents.'], 422);
+            }
+
+            return response($data, 200, [
+                'Content-Type' => 'application/octet-stream',
+                'Content-Disposition' => 'attachment; filename="' . $file . '.backup"',
+                'Content-Length' => strlen($data),
+            ]);
+        } catch (MikroTikException $e) {
+            return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
+        }
+    }
+
+    /** Change the API user's password on the router. */
+    public function changeApiPassword(Request $request, Router $router)
+    {
+        $data = $request->validate([
+            'new_password' => 'required|string|min:4|max:64',
+            'confirm' => 'required|accepted',
+        ]);
+
+        try {
+            $api = RouterManager::api($router);
+
+            $users = $api->command('/user/print', [], ['?name=' . $router->username]) ?? [];
+            if (! isset($users[0]['.id'])) {
+                $api->disconnect();
+
+                return response()->json(['ok' => false, 'message' => 'API user not found on router.'], 422);
+            }
+
+            $res = $api->command('/user/set', [
+                '=.id=' . $users[0]['.id'],
+                '=password=' . $data['new_password'],
+            ]);
+            $api->disconnect();
+
+            if (is_array($res) && isset($res[0]['!trap'])) {
+                return response()->json(['ok' => false, 'message' => $res[0]['message'] ?? 'Password change failed.'], 422);
+            }
+
+            $router->update(['password_encrypted' => Crypt::encryptString($data['new_password'])]);
+
+            return response()->json(['ok' => true, 'message' => 'API password updated for ' . $router->username . '.']);
+        } catch (MikroTikException $e) {
+            return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
+        }
+    }
+
+    /** Bind IP + MAC for every PPPoE customer on this router. */
+    public function macBindAll(Router $router)
+    {
+        try {
+            $api = RouterManager::api($router);
+
+            $customers = Customer::where('router_id', $router->id)
+                ->where('connection_type', 'pppoe')
+                ->whereNotNull('mac_address')
+                ->whereNotIn('status', ['left', 'disabled'])
+                ->get();
+
+            $bound = 0;
+            $skipped = 0;
+            $failed = 0;
+            $details = [];
+
+            $existing = $api->command('/ip/arp/print') ?? [];
+            $existingKeys = collect($existing)->map(fn ($r) => strtolower(($r['address'] ?? '') . '|' . ($r['mac-address'] ?? '')))->all();
+
+            foreach ($customers as $customer) {
+                $ip = $customer->static_ip;
+                $mac = strtolower($customer->mac_address);
+
+                if (! $ip) {
+                    $skipped++;
+                    $details[] = ['customer' => $customer->customer_id, 'note' => 'No static IP — skipped.'];
+                    continue;
+                }
+
+                if (in_array(strtolower($ip . '|' . $mac), $existingKeys, true)) {
+                    $skipped++;
+                    continue;
+                }
+
+                $res = $api->command('/ip/arp/add', [
+                    '=address=' . $ip,
+                    '=mac-address=' . $mac,
+                    '=arp=bound',
+                    '=comment=MINJU:' . $customer->customer_id,
+                ]);
+
+                if (is_array($res) && isset($res[0]['!trap'])) {
+                    $failed++;
+                    $details[] = ['customer' => $customer->customer_id, 'error' => $res[0]['message'] ?? 'ARP add failed'];
+                } else {
+                    $bound++;
+                }
+            }
+
+            $api->disconnect();
+
+            return response()->json([
+                'ok' => true,
+                'bound' => $bound,
+                'skipped' => $skipped,
+                'failed' => $failed,
+                'message' => "Bound {$bound} IP/MAC entries" . ($skipped ? ", skipped {$skipped}" : '') . ($failed ? ", {$failed} failed" : '') . '.',
+                'details' => $details,
+            ]);
+        } catch (MikroTikException $e) {
+            return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
+        }
+    }
+
+    /** Sync all panel PPPoE users to this router (username/password/profile/IP). */
+    public function syncAccounts(Router $router)
+    {
+        $res = $this->sync->pushManagedAccounts($router, true);
+
+        return response()->json($res, ($res['ok'] ?? false) ? 200 : 422);
     }
 }

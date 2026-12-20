@@ -54,6 +54,14 @@ Route::middleware(['auth', 'installed'])->prefix('admin')->name('admin.')->group
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
     Route::get('/widgets/poll', [DashboardController::class, 'poll'])->name('dashboard.poll');
 
+    // MikroTik server management (list, ping, maintenance actions)
+    Route::post('routers/ping', [RouterController::class, 'ping'])->name('routers.ping');
+    Route::post('routers/{router}/dns-flush', [RouterController::class, 'dnsFlush'])->name('routers.dns-flush');
+    Route::post('routers/{router}/backup', [RouterController::class, 'backup'])->name('routers.backup');
+    Route::post('routers/{router}/api-password', [RouterController::class, 'changeApiPassword'])->name('routers.api-password');
+    Route::post('routers/{router}/mac-bind-all', [RouterController::class, 'macBindAll'])->name('routers.mac-bind-all');
+    Route::post('routers/{router}/sync-accounts', [RouterController::class, 'syncAccounts'])->name('routers.sync-accounts');
+
     // Routers
     Route::resource('routers', RouterController::class);
     Route::post('routers/{router}/test', [RouterController::class, 'testConnection'])->name('routers.test');

@@ -89,7 +89,6 @@
             </div>
 
             <!-- Navigation -->
-            <!-- Navigation -->
             @php
                 $R = fn (string $name, $params = []) => route($name, $params);
                 $C = fn (?string $status = null, array $extra = []) => $R('admin.customers.index', array_filter(array_merge(['status' => $status], $extra)));
@@ -465,6 +464,13 @@
             }));
         });
     </script>
+
+    <!-- Toast -->
+    <div id="minju-toast" x-data="{ show: false, text: '', ok: true }" x-cloak x-show="show" x-transition
+        class="fixed bottom-6 right-6 z-[90] max-w-sm px-5 py-3.5 rounded-xl shadow-2xl text-sm font-medium border"
+        :class="ok ? 'bg-emerald-600 border-emerald-500 text-white' : 'bg-rose-600 border-rose-500 text-white'">
+        <span x-text="text"></span>
+    </div>
 
     @stack('scripts')
     <script>
