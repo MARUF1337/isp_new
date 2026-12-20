@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="{{ session('theme', 'light') === 'dark' ? 'dark' : '' }}">
 <head>
     <meta charset="utf-8">
@@ -89,172 +89,195 @@
             </div>
 
             <!-- Navigation -->
-            <nav class="flex-1 overflow-y-auto p-4 space-y-4" aria-label="Main menu">
-                <!-- Navigation Group -->
-                <div>
-                    <div class="px-3 mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">Navigation</div>
-                    <div class="space-y-1">
-                        <a href="{{ route('admin.dashboard') }}"
-                            class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors {{ request()->routeIs('admin.dashboard') ? 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30' : 'text-slate-300 hover:bg-slate-800/60' }}">
-                            <i data-lucide="layout-dashboard" class="w-5 h-5 flex-shrink-0"></i>
-                            <span>Dashboard</span>
-                        </a>
+            <!-- Navigation -->
+            @php
+                $R = fn (string $name, $params = []) => route($name, $params);
+                $C = fn (?string $status = null, array $extra = []) => $R('admin.customers.index', array_filter(array_merge(['status' => $status], $extra)));
 
-                        <div x-data="{ open: false }">
-                            <button @click="open = !open"
-                                class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
-                                <div class="flex items-center gap-3">
-                                    <i data-lucide="credit-card" class="w-5 h-5 flex-shrink-0"></i>
-                                    <span>Billing</span>
-                                </div>
-                                <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500 transition-transform" :class="open ? 'rotate-90' : ''"></i>
-                            </button>
-                            <div x-show="open" x-cloak class="mt-1 ml-4 pl-4 border-l border-slate-800 space-y-1">
-                                <a href="{{ route('admin.payments.index') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Payment History</a>
-                                <a href="{{ route('admin.invoices.index') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Invoices</a>
-                            </div>
+                $sidebar = [
+                    [
+                        'label' => 'Navigation',
+                        'items' => [
+                            ['title' => 'Dashboard', 'icon' => 'layout-dashboard', 'href' => $R('admin.dashboard')],
+                            ['title' => 'Billing', 'icon' => 'credit-card', 'children' => [
+                                ['title' => 'All Accounts', 'href' => $C()],
+                                ['title' => 'Active Accounts', 'href' => $C('active')],
+                                ['title' => 'Todays Client', 'href' => $R('admin.customers.index', ['filter' => 'today'])],
+                                ['title' => 'Expire In 3 Days', 'href' => $R('admin.customers.index', ['filter' => 'expire-3'])],
+                                ['title' => 'Expire In 7 Days', 'href' => $R('admin.customers.index', ['filter' => 'expire-7'])],
+                                ['title' => 'Expired Accounts', 'href' => $C('expired')],
+                                ['title' => 'Pending Accounts', 'href' => $C('pending')],
+                                ['title' => 'Suspend Accounts', 'href' => $C('suspended')],
+                                ['title' => 'Left Accounts', 'href' => $C('left')],
+                            ]],
+                            ['title' => 'Reports', 'icon' => 'file-text', 'children' => [
+                                ['title' => 'POP Wise Clients', 'href' => $R('admin.reports.pop-clients')],
+                                ['title' => 'Sub Zone Wise Clients', 'href' => $R('admin.reports.subzone-clients')],
+                                ['title' => 'Server Wise Online', 'href' => $R('admin.reports.server-online')],
+                                ['title' => 'Online Transactions', 'href' => $R('admin.reports.collection')],
+                                ['title' => 'Merchant Payments', 'href' => $R('admin.reports.merchant-payments')],
+                                ['title' => 'Merchant Monthly Report', 'href' => $R('admin.reports.monthisesales')],
+                                ['title' => 'MonthWise Sales', 'href' => $R('admin.reports.month-sales')],
+                                ['title' => 'ServerWise Sales', 'href' => $R('admin.reports.server-wise-sales')],
+                                ['title' => 'POP Sales', 'href' => $R('admin.reports.pop-sales')],
+                                ['title' => 'Recharge History', 'href' => $R('admin.reports.recharge-history')],
+                                ['title' => 'Activity Logs', 'href' => $R('admin.sync-logs.index'), 'icon' => 'shield-check'],
+                                ['title' => 'Invoices', 'href' => $R('admin.invoices.index')],
+                                ['title' => 'Monthly Active Users', 'href' => $R('admin.reports.active-users')],
+                            ]],
+                            ['title' => 'Analytics', 'icon' => 'bar-chart-3', 'children' => [
+                                ['title' => 'Laser Analytics', 'href' => $R('admin.reports.revenue')],
+                                ['title' => 'Sales Analytics', 'href' => $R('admin.reports.package-sales')],
+                            ]],
+                            ['title' => 'SMS & Call', 'icon' => 'message-square', 'badge' => ['text' => 'New', 'class' => 'bg-red-500 text-white'], 'children' => [
+                                ['title' => 'SMS History', 'href' => '#'],
+                                ['title' => 'WhatsApp History', 'href' => '#'],
+                                ['title' => 'SMS Recharge History', 'href' => '#'],
+                                ['title' => 'SMS Recharge', 'href' => '#'],
+                            ]],
+                            ['title' => 'Self Recharge', 'icon' => 'smartphone', 'href' => '#'],
+                        ],
+                    ],
+                    [
+                        'label' => 'Client',
+                        'items' => [
+                            ['title' => 'Client', 'icon' => 'users', 'children' => [
+                                ['title' => 'Create New', 'href' => $R('admin.customers.create')],
+                                ['title' => 'Create Only', 'href' => $R('admin.customers.create', ['mode' => 'only'])],
+                                ['title' => 'General Renew', 'href' => $R('admin.customers.index', ['action' => 'general-renew'])],
+                                ['title' => 'View Information', 'href' => $R('admin.customers.index', ['action' => 'view'])],
+                                ['title' => 'Client Search', 'href' => $R('admin.customers.index', ['action' => 'search'])],
+                                ['title' => 'Plan Migration', 'href' => $R('admin.customers.index', ['action' => 'migration'])],
+                                ['title' => 'Special Renew', 'href' => $R('admin.customers.index', ['action' => 'special-renew'])],
+                                ['title' => 'Client Date Extend', 'href' => $R('admin.customers.index', ['action' => 'extend'])],
+                                ['title' => 'Online Renew', 'href' => $R('admin.customers.index', ['action' => 'online-renew'])],
+                            ]],
+                            ['title' => 'PPPoE', 'icon' => 'target', 'children' => [
+                                ['title' => 'All Users', 'href' => $C()],
+                                ['title' => 'Active Users', 'href' => $C('active')],
+                                ['title' => 'Online Users', 'href' => $C('online')],
+                                ['title' => 'Offline Users', 'href' => $C('offline')],
+                                ['title' => 'Sharing Users', 'href' => $R('admin.customers.index', ['filter' => 'sharing'])],
+                                ['title' => 'User Traffic', 'href' => $R('admin.routers.index')],
+                            ]],
+                            ['title' => 'Hotspot', 'icon' => 'wifi', 'children' => [
+                                ['title' => 'All Users', 'href' => $R('admin.customers.index', ['type' => 'hotspot'])],
+                                ['title' => 'Active Users', 'href' => $R('admin.customers.index', ['type' => 'hotspot', 'status' => 'active'])],
+                                ['title' => 'Online Users', 'href' => $R('admin.customers.index', ['type' => 'hotspot', 'status' => 'online'])],
+                                ['title' => 'Offline Users', 'href' => $R('admin.customers.index', ['type' => 'hotspot', 'status' => 'offline'])],
+                                ['title' => 'Log', 'href' => '#'],
+                                ['title' => 'Mac Log', 'href' => '#'],
+                            ]],
+                        ],
+                    ],
+                    [
+                        'label' => 'Card',
+                        'items' => [
+                            ['title' => 'Card', 'icon' => 'credit-card', 'children' => [
+                                ['title' => 'Card Search', 'href' => '#'],
+                                ['title' => 'Card Generator', 'href' => '#'],
+                                ['title' => 'Card Generate Excel', 'href' => '#'],
+                                ['title' => 'Card Print', 'href' => '#'],
+                                ['title' => 'Card List', 'href' => '#'],
+                                ['title' => 'Card Report All', 'href' => '#'],
+                                ['title' => 'Card Report By Date', 'href' => '#'],
+                                ['title' => 'Card Lot Manager', 'href' => '#'],
+                                ['title' => 'Card Transfer', 'href' => '#'],
+                            ]],
+                        ],
+                    ],
+                    [
+                        'label' => 'Others',
+                        'items' => [
+                            ['title' => 'Ticketing', 'icon' => 'mail', 'children' => [
+                                ['title' => 'All Tickets', 'href' => '#', 'badge' => ['text' => 'New', 'class' => 'bg-indigo-500 text-white']],
+                                ['title' => 'My Assign Tickets', 'href' => '#', 'badge' => ['text' => 'New', 'class' => 'bg-indigo-500 text-white']],
+                                ['title' => 'Open Tickets', 'href' => '#', 'badge' => ['text' => 'New', 'class' => 'bg-indigo-500 text-white']],
+                                ['title' => 'Old Tickets', 'href' => '#', 'badge' => ['text' => 'Old', 'class' => 'bg-slate-200 text-slate-900']],
+                            ]],
+                            ['title' => 'Network Diagram', 'icon' => 'git-merge', 'href' => '#'],
+                            ['title' => 'My Package Plan', 'icon' => 'package', 'href' => $R('admin.packages.index')],
+                            ['title' => 'Traffic Monitor', 'icon' => 'activity', 'href' => '#'],
+                            ['title' => 'Server Watcher', 'icon' => 'monitor-dot', 'href' => '#'],
+                        ],
+                    ],
+                    [
+                        'label' => 'Configuration',
+                        'items' => [
+                            ['title' => 'Manage Users', 'icon' => 'user-cog', 'href' => '#'],
+                            ['title' => 'Config', 'icon' => 'settings', 'children' => [
+                                ['title' => 'Mikrotik', 'href' => $R('admin.routers.index')],
+                                ['title' => 'Package Plan', 'href' => $R('admin.packages.index')],
+                                ['title' => 'Zone', 'href' => $R('admin.zones.index')],
+                                ['title' => 'Sub Zone', 'href' => $R('admin.zones.index', ['view' => 'subzone'])],
+                                ['title' => 'Import Client', 'href' => $R('admin.customers.index', ['action' => 'import'])],
+                                ['title' => 'Server Bind', 'href' => $R('admin.routers.index', ['view' => 'bind'])],
+                                ['title' => 'Server OLT', 'href' => $R('admin.olt.index')],
+                                ['title' => 'Setup Settings', 'href' => $R('admin.settings.index')],
+                                ['title' => 'FTP / TV Links', 'href' => $R('admin.settings.index', ['group' => 'media'])],
+                                ['title' => 'Notifications', 'href' => $R('admin.notifications.index')],
+                            ]],
+                            ['title' => 'Instant Pay', 'icon' => 'shopping-cart', 'href' => $R('admin.gateways.index')],
+                        ],
+                    ],
+                ];
+            @endphp
+
+            <nav class="flex-1 overflow-y-auto py-2 sidebar-scroll" aria-label="Main menu">
+                @foreach ($sidebar as $group)
+                    <div class="mb-1">
+                        <div class="px-5 py-2 text-[11px] font-bold uppercase tracking-widest text-slate-500">
+                            {{ $group['label'] }}
                         </div>
+                        <div class="space-y-0.5 px-3">
+                            @foreach ($group['items'] as $item)
+                                @php
+                                    $children = $item['children'] ?? [];
+                                    $childActive = collect($children)->contains(fn ($c) => request()->is(rtrim($c['href'], '?') . '/*'));
+                                    $parentActive = $childActive || (request()->is(rtrim($item['href'] ?? '#', '?') . '/*') && $item['href'] !== '#');
+                                @endphp
 
-                        <div x-data="{ open: false }">
-                            <button @click="open = !open"
-                                class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
-                                <div class="flex items-center gap-3">
-                                    <i data-lucide="file-text" class="w-5 h-5 flex-shrink-0"></i>
-                                    <span>Reports</span>
-                                </div>
-                                <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500 transition-transform" :class="open ? 'rotate-90' : ''"></i>
-                            </button>
-                            <div x-show="open" x-cloak class="mt-1 ml-4 pl-4 border-l border-slate-800 space-y-1">
-                                <a href="{{ route('admin.reports.pop-clients') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">POP Wise Clients</a>
-                                <a href="{{ route('admin.reports.subzone-clients') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Sub Zone Wise Clients</a>
-                                <a href="{{ route('admin.reports.server-online') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Server Wise Online</a>
-                                <a href="{{ route('admin.reports.collection') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Online Transactions</a>
-                                <a href="{{ route('admin.reports.merchant-payments') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Merchant Payments</a>
-                                <a href="{{ route('admin.reports.monthisesales') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Merchant Monthly Report</a>
-                                <a href="{{ route('admin.reports.month-sales') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">MonthWise Sales</a>
-                                <a href="{{ route('admin.reports.server-wise-sales') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">ServerWise Sales</a>
-                                <a href="{{ route('admin.reports.pop-sales') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">POP Sales</a>
-                                <a href="{{ route('admin.reports.recharge-history') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Recharge History</a>
-                                <a href="#" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Activity Logs</a>
-                                <a href="{{ route('admin.invoices.index') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Invoices</a>
-                                <a href="{{ route('admin.reports.active-users') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Monthly Active Users</a>
-                            </div>
+                                @if (count($children))
+                                    <div x-data="{ open: {{ $childActive ? 'true' : 'false' }} }">
+                                        <button type="button" @click="open = !open"
+                                            class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors {{ $parentActive ? 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30' : 'text-slate-300 hover:bg-slate-800/60' }}">
+                                            <i data-lucide="{{ $item['icon'] }}" class="w-5 h-5 flex-shrink-0"></i>
+                                            <span class="flex-1 text-left">{{ $item['title'] }}</span>
+                                            @if (! empty($item['badge']))
+                                                <span class="px-1.5 py-0.5 text-[10px] font-bold {{ $item['badge']['class'] }} rounded">{{ $item['badge']['text'] }}</span>
+                                            @endif
+                                            <i data-lucide="chevron-down" class="w-4 h-4 text-slate-500 transition-transform" :class="open ? 'rotate-180' : ''"></i>
+                                        </button>
+                                        <div x-show="open" x-cloak class="mt-0.5 mb-1 ml-5 pl-3 border-l border-slate-800 space-y-0.5">
+                                            @foreach ($children as $child)
+                                                <a href="{{ $child['href'] }}"
+                                                    class="flex items-center gap-2 px-3 py-2 rounded-lg text-[13px] transition-colors {{ request()->is(rtrim($child['href'], '?') . '/*') ? 'text-cyan-400 bg-cyan-500/10' : 'text-slate-400 hover:text-cyan-400 hover:bg-slate-800/50' }}">
+                                                    @if (! empty($child['icon']))
+                                                        <i data-lucide="{{ $child['icon'] }}" class="w-4 h-4"></i>
+                                                    @endif
+                                                    <span class="flex-1">{{ $child['title'] }}</span>
+                                                    @if (! empty($child['badge']))
+                                                        <span class="px-1.5 py-0.5 text-[10px] font-bold {{ $child['badge']['class'] }} rounded">{{ $child['badge']['text'] }}</span>
+                                                    @endif
+                                                </a>
+                                            @endforeach
+                                        </div>
+                                    </div>
+                                @else
+                                    <a href="{{ $item['href'] }}"
+                                        class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors {{ request()->is(rtrim($item['href'], '?') . '/*') ? 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30' : 'text-slate-300 hover:bg-slate-800/60' }}">
+                                        <i data-lucide="{{ $item['icon'] }}" class="w-5 h-5 flex-shrink-0"></i>
+                                        <span class="flex-1">{{ $item['title'] }}</span>
+                                        @if (! empty($item['badge']))
+                                            <span class="px-1.5 py-0.5 text-[10px] font-bold {{ $item['badge']['class'] }} rounded">{{ $item['badge']['text'] }}</span>
+                                        @endif
+                                    </a>
+                                @endif
+                            @endforeach
                         </div>
-
-                        <div x-data="{ open: false }">
-                            <button @click="open = !open"
-                                class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
-                                <div class="flex items-center gap-3">
-                                    <i data-lucide="bar-chart-3" class="w-5 h-5 flex-shrink-0"></i>
-                                    <span>Analytics</span>
-                                </div>
-                                <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500 transition-transform" :class="open ? 'rotate-90' : ''"></i>
-                            </button>
-                            <div x-show="open" x-cloak class="mt-1 ml-4 pl-4 border-l border-slate-800 space-y-1">
-                                <a href="#" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Sales Stats</a>
-                            </div>
-                        </div>
-
-                        <a href="#"
-                            class="flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
-                            <div class="flex items-center gap-3">
-                                <i data-lucide="message-square" class="w-5 h-5 flex-shrink-0"></i>
-                                <span>SMS & Call</span>
-                            </div>
-                            <span class="px-1.5 py-0.5 text-[10px] font-bold bg-red-500 text-white rounded">New</span>
-                        </a>
-
-                        <a href="#"
-                            class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
-                            <i data-lucide="smartphone" class="w-5 h-5 flex-shrink-0"></i>
-                            <span>Self Recharge</span>
-                        </a>
                     </div>
-                </div>
-
-                <!-- Client Group -->
-                <div>
-                    <div class="px-3 mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">Client</div>
-                    <div class="space-y-1">
-                        <div x-data="{ open: false }">
-                            <button @click="open = !open"
-                                class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors {{ request()->routeIs('admin.customers*') ? 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30' : 'text-slate-300 hover:bg-slate-800/60' }}">
-                                <div class="flex items-center gap-3">
-                                    <i data-lucide="users" class="w-5 h-5 flex-shrink-0"></i>
-                                    <span>Client</span>
-                                </div>
-                                <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500 transition-transform" :class="open ? 'rotate-90' : ''"></i>
-                            </button>
-                            <div x-show="open" x-cloak class="mt-1 ml-4 pl-4 border-l border-slate-800 space-y-1">
-                                <a href="{{ route('admin.customers.index') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Client List</a>
-                                <a href="{{ route('admin.customers.create') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Add Client</a>
-                            </div>
-                        </div>
-
-                        <div x-data="{ open: false }">
-                            <button @click="open = !open"
-                                class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors {{ request()->routeIs('admin.routers*') ? 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30' : 'text-slate-300 hover:bg-slate-800/60' }}">
-                                <div class="flex items-center gap-3">
-                                    <i data-lucide="wifi" class="w-5 h-5 flex-shrink-0"></i>
-                                    <span>PPPoE</span>
-                                </div>
-                                <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500 transition-transform" :class="open ? 'rotate-90' : ''"></i>
-                            </button>
-                            <div x-show="open" x-cloak class="mt-1 ml-4 pl-4 border-l border-slate-800 space-y-1">
-                                <a href="{{ route('admin.routers.index') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Mikrotik Routers</a>
-                                <a href="#" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Profiles</a>
-                            </div>
-                        </div>
-
-                        <a href="{{ route('admin.packages.index') }}"
-                            class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
-                            <i data-lucide="package" class="w-5 h-5 flex-shrink-0"></i>
-                            <span>Packages</span>
-                        </a>
-
-                        <a href="{{ route('admin.settings.index') }}"
-                            class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
-                            <i data-lucide="settings" class="w-5 h-5 flex-shrink-0"></i>
-                            <span>Settings</span>
-                        </a>
-                    </div>
-                </div>
-
-                <!-- Network / OLT Group (Added to match video depth) -->
-                <div>
-                    <div class="px-3 mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">Network</div>
-                    <div class="space-y-1">
-                        <a href="{{ route('admin.olt.index') }}"
-                            class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
-                            <i data-lucide="server" class="w-5 h-5 flex-shrink-0"></i>
-                            <span>OLT Devices</span>
-                        </a>
-                        <a href="{{ route('admin.onu.index') }}"
-                            class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
-                            <i data-lucide="hard-drive" class="w-5 h-5 flex-shrink-0"></i>
-                            <span>ONU List</span>
-                        </a>
-                    </div>
-                </div>
-
-                <!-- Admin Group -->
-                <div>
-                    <div class="px-3 mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">Administration</div>
-                    <div class="space-y-1">
-                        <a href="{{ route('admin.zones.index') }}"
-                            class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
-                            <i data-lucide="map-pin" class="w-5 h-5 flex-shrink-0"></i>
-                            <span>Zones</span>
-                        </a>
-                        <a href="{{ route('admin.resellers.index') }}"
-                            class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
-                            <i data-lucide="building-2" class="w-5 h-5 flex-shrink-0"></i>
-                            <span>Resellers</span>
-                        </a>
-                    </div>
-                </div>
+                @endforeach
             </nav>
-
             <!-- Footer: Theme toggle + version -->
             <div class="p-4 border-t border-slate-800 bg-slate-900/40">
                 <div class="flex items-center justify-between">
