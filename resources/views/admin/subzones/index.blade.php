@@ -102,7 +102,7 @@
 
     {{-- ================= Add/Edit Sub Zone Modal ================= --}}
     <div x-show="modal.open" x-cloak x-transition.opacity class="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" style="display:none">
-        <div class="w-full max-w-md bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden" x-transition @click.outside="modal.open = false">
+        <div class="w-full max-w-md bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden" x-transition>
             <div class="flex items-center justify-between px-6 py-4 border-b border-slate-700">
                 <h3 class="text-lg font-bold text-white">Sub Zone</h3>
                 <button type="button" @click="modal.open = false" class="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700">
@@ -154,7 +154,7 @@
 
     {{-- ================= Users List Modal ================= --}}
     <div x-show="usersOpen" x-cloak x-transition.opacity class="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" style="display:none">
-        <div class="w-full max-w-2xl bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden" x-transition @click.outside="usersOpen = false">
+        <div class="w-full max-w-2xl bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden" x-transition>
             <div class="flex items-center justify-between px-6 py-4 border-b border-slate-700">
                 <h3 class="text-lg font-bold text-white">
                     <i data-lucide="users" class="w-5 h-5 inline mr-2 text-cyan-400"></i>
@@ -211,7 +211,7 @@
 
     {{-- ================= Import Modal ================= --}}
     <div x-show="importOpen" x-cloak x-transition.opacity class="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" style="display:none">
-        <div class="w-full max-w-md bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden" x-transition @click.outside="importOpen = false">
+        <div class="w-full max-w-md bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden" x-transition>
             <div class="flex items-center justify-between px-6 py-4 border-b border-slate-700">
                 <h3 class="text-lg font-bold text-white">Import Sub Zones</h3>
                 <button type="button" @click="importOpen = false" class="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700">

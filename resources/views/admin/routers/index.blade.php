@@ -141,7 +141,7 @@
 
 {{-- ================= Add / Edit Server Modal ================= --}}
 <div x-show="modal.open" x-cloak x-transition.opacity class="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" style="display:none">
-    <div class="w-full max-w-3xl bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden" x-transition @click.outside="modal.open = false">
+    <div class="w-full max-w-3xl bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden" x-transition>
         <div class="flex items-center justify-between px-6 py-4 border-b border-slate-700">
             <h3 class="flex items-center gap-2 text-lg font-bold text-white">
                 <i data-lucide="server" class="w-5 h-5 text-cyan-400"></i>
@@ -214,8 +214,7 @@
 <div x-show="drawer.open" x-cloak x-transition.opacity class="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm" style="display:none">
     <aside class="absolute inset-y-0 right-0 w-full max-w-sm bg-slate-800 border-l border-slate-700 shadow-2xl overflow-y-auto"
         x-transition:enter="transition ease-out duration-300" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0"
-        x-transition:leave="transition ease-in duration-200" x-transition:leave-start="translate-x-0" x-transition:leave-end="translate-x-full"
-        @click.outside="drawer.open = false">
+        x-transition:leave="transition ease-in duration-200" x-transition:leave-start="translate-x-0" x-transition:leave-end="translate-x-full">
 
         <div class="px-5 py-4 bg-indigo-600 flex items-start justify-between">
             <div class="flex items-center gap-3">
