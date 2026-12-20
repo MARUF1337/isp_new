@@ -125,8 +125,19 @@
                                 <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500 transition-transform" :class="open ? 'rotate-90' : ''"></i>
                             </button>
                             <div x-show="open" x-cloak class="mt-1 ml-4 pl-4 border-l border-slate-800 space-y-1">
-                                <a href="{{ route('admin.reports.index') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Collection Report</a>
-                                <a href="{{ route('admin.reports.index') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Expiry Report</a>
+                                <a href="{{ route('admin.reports.pop-clients') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">POP Wise Clients</a>
+                                <a href="{{ route('admin.reports.subzone-clients') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Sub Zone Wise Clients</a>
+                                <a href="{{ route('admin.reports.server-online') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Server Wise Online</a>
+                                <a href="{{ route('admin.reports.collection') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Online Transactions</a>
+                                <a href="{{ route('admin.reports.merchant-payments') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Merchant Payments</a>
+                                <a href="{{ route('admin.reports.monthisesales') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Merchant Monthly Report</a>
+                                <a href="{{ route('admin.reports.month-sales') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">MonthWise Sales</a>
+                                <a href="{{ route('admin.reports.server-wise-sales') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">ServerWise Sales</a>
+                                <a href="{{ route('admin.reports.pop-sales') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">POP Sales</a>
+                                <a href="{{ route('admin.reports.recharge-history') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Recharge History</a>
+                                <a href="#" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Activity Logs</a>
+                                <a href="{{ route('admin.invoices.index') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Invoices</a>
+                                <a href="{{ route('admin.reports.active-users') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Monthly Active Users</a>
                             </div>
                         </div>
 

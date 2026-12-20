@@ -109,6 +109,17 @@ Route::middleware(['auth', 'installed'])->prefix('admin')->name('admin.')->group
     Route::get('reports/revenue', [ReportController::class, 'revenue'])->name('reports.revenue');
     Route::get('reports/due', [ReportController::class, 'due'])->name('reports.due');
     Route::get('reports/package-sales', [ReportController::class, 'packageSales'])->name('reports.package-sales');
+    Route::get('reports/pop-clients', [ReportController::class, 'index'])->name('reports.pop-clients');
+    Route::get('reports/subzone-clients', [ReportController::class, 'index'])->name('reports.subzone-clients');
+    Route::get('reports/server-online', [ReportController::class, 'index'])->name('reports.server-online');
+    Route::get('reports/merchant-payments', [ReportController::class, 'collection'])->name('reports.merchant-payments');
+    Route::get('reports/monthisesales', [ReportController::class, 'revenue'])->name('reports.monthisesales');
+    Route::get('reports/month-sales', fn() => redirect()->route('reports.monthisesales'))->name('reports.month-sales');
+    Route::get('reports/server-wise-sales', [ReportController::class, 'revenue'])->name('reports.server-wise-sales');
+    Route::get('reports/pop-sales', [ReportController::class, 'packageSales'])->name('reports.pop-sales');
+    Route::get('reports/package-sales-history', [ReportController::class, 'packageSales'])->name('reports.package-sales-history');
+    Route::get('reports/active-users', [ReportController::class, 'index'])->name('reports.active-users');
+    Route::get('reports/recharge-history', [BillingController::class, 'payments'])->name('reports.recharge-history');
 
     // Zones / Branches / Resellers
     Route::resource('zones', ZoneController::class);
