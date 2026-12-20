@@ -9,11 +9,11 @@
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-4" x-data="{ refresh() { $wire.refresh() } }">
         @php
             $stats = [
-                ['label' => 'Total Customers', 'value' => $customerStats['total'], 'icon' => 'users', 'color' => 'blue', 'route' => 'admin.customers.index', 'params' => []],
-                ['label' => 'Active', 'value' => $customerStats['active'], 'icon' => 'user-check', 'color' => 'green', 'route' => 'admin.customers.index', 'params' => ['tab' => 'active']],
-                ['label' => 'Online', 'value' => $customerStats['online'], 'icon' => 'wifi', 'color' => 'emerald', 'route' => 'admin.customers.index', 'params' => ['tab' => 'online']],
-                ['label' => 'Expired', 'value' => $customerStats['expired'], 'icon' => 'alert-triangle', 'color' => 'orange', 'route' => 'admin.customers.index', 'params' => ['tab' => 'expired']],
-                ['label' => 'Suspended', 'value' => $customerStats['suspended'], 'icon' => 'user-x', 'color' => 'red', 'route' => 'admin.customers.index', 'params' => ['tab' => 'suspended']],
+                ['label' => 'Total Customers', 'value' => $customerStats['total'] ?? 0, 'icon' => 'users', 'color' => 'blue', 'route' => 'admin.customers.index', 'params' => []],
+                ['label' => 'Active', 'value' => $customerStats['active'] ?? 0, 'icon' => 'user-check', 'color' => 'green', 'route' => 'admin.customers.index', 'params' => ['tab' => 'active']],
+                ['label' => 'Online', 'value' => $customerStats['online'] ?? 0, 'icon' => 'wifi', 'color' => 'emerald', 'route' => 'admin.customers.index', 'params' => ['tab' => 'online']],
+                ['label' => 'Expired', 'value' => $customerStats['expired'] ?? 0, 'icon' => 'alert-triangle', 'color' => 'orange', 'route' => 'admin.customers.index', 'params' => ['tab' => 'expired']],
+                ['label' => 'Suspended', 'value' => $customerStats['suspended'] ?? 0, 'icon' => 'user-x', 'color' => 'red', 'route' => 'admin.customers.index', 'params' => ['tab' => 'suspended']],
             ];
         @endphp
 
@@ -38,11 +38,11 @@
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-4">
         @php
             $billing = [
-                ['label' => 'Today\'s Collection', 'value' => '৳' . number_format($billingStats['today_collection'], 0), 'icon' => 'dollar-sign', 'color' => 'green'],
-                ['label' => 'Monthly Collection', 'value' => '৳' . number_format($billingStats['monthly_collection'], 0), 'icon' => 'credit-card', 'color' => 'blue'],
-                ['label' => 'Total Outstanding', 'value' => '৳' . number_format($billingStats['total_due'], 0), 'icon' => 'alert-circle', 'color' => 'red'],
-                ['label' => 'Advance Balance', 'value' => '৳' . number_format($billingStats['advance_total'], 0), 'icon' => 'piggy-bank', 'color' => 'purple'],
-                ['label' => 'Monthly Profit', 'value' => '৳' . number_format($billingStats['monthly_profit'], 0), 'icon' => 'trending-up', 'color' => 'emerald'],
+                ['label' => 'Today\'s Collection', 'value' => '৳' . number_format($billingStats['today_collection'] ?? 0, 0), 'icon' => 'dollar-sign', 'color' => 'green'],
+                ['label' => 'Monthly Collection', 'value' => '৳' . number_format($billingStats['monthly_collection'] ?? 0, 0), 'icon' => 'credit-card', 'color' => 'blue'],
+                ['label' => 'Total Outstanding', 'value' => '৳' . number_format($billingStats['total_due'] ?? 0, 0), 'icon' => 'alert-circle', 'color' => 'red'],
+                ['label' => 'Advance Balance', 'value' => '৳' . number_format($billingStats['advance_total'] ?? 0, 0), 'icon' => 'piggy-bank', 'color' => 'purple'],
+                ['label' => 'Monthly Profit', 'value' => '৳' . number_format($billingStats['monthly_profit'] ?? 0, 0), 'icon' => 'trending-up', 'color' => 'emerald'],
             ];
         @endphp
 

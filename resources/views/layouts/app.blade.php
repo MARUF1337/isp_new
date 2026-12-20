@@ -90,6 +90,7 @@
 
             <!-- Navigation -->
             <nav class="flex-1 overflow-y-auto p-4 space-y-4" aria-label="Main menu">
+                <!-- Navigation Group -->
                 <div>
                     <div class="px-3 mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">Navigation</div>
                     <div class="space-y-1">
@@ -99,32 +100,49 @@
                             <span>Dashboard</span>
                         </a>
 
-                        <a href="{{ route('admin.payments.index') }}"
-                            class="flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
-                            <div class="flex items-center gap-3">
-                                <i data-lucide="credit-card" class="w-5 h-5 flex-shrink-0"></i>
-                                <span>Billing</span>
+                        <div x-data="{ open: false }">
+                            <button @click="open = !open"
+                                class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
+                                <div class="flex items-center gap-3">
+                                    <i data-lucide="credit-card" class="w-5 h-5 flex-shrink-0"></i>
+                                    <span>Billing</span>
+                                </div>
+                                <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500 transition-transform" :class="open ? 'rotate-90' : ''"></i>
+                            </button>
+                            <div x-show="open" x-cloak class="mt-1 ml-4 pl-4 border-l border-slate-800 space-y-1">
+                                <a href="{{ route('admin.payments.index') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Payment History</a>
+                                <a href="{{ route('admin.invoices.index') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Invoices</a>
                             </div>
-                            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500"></i>
-                        </a>
+                        </div>
 
-                        <a href="{{ route('admin.reports.index') }}"
-                            class="flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
-                            <div class="flex items-center gap-3">
-                                <i data-lucide="file-text" class="w-5 h-5 flex-shrink-0"></i>
-                                <span>Reports</span>
+                        <div x-data="{ open: false }">
+                            <button @click="open = !open"
+                                class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
+                                <div class="flex items-center gap-3">
+                                    <i data-lucide="file-text" class="w-5 h-5 flex-shrink-0"></i>
+                                    <span>Reports</span>
+                                </div>
+                                <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500 transition-transform" :class="open ? 'rotate-90' : ''"></i>
+                            </button>
+                            <div x-show="open" x-cloak class="mt-1 ml-4 pl-4 border-l border-slate-800 space-y-1">
+                                <a href="{{ route('admin.reports.index') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Collection Report</a>
+                                <a href="{{ route('admin.reports.index') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Expiry Report</a>
                             </div>
-                            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500"></i>
-                        </a>
+                        </div>
 
-                        <a href="{{ route('admin.reports.index') }}"
-                            class="flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
-                            <div class="flex items-center gap-3">
-                                <i data-lucide="bar-chart-3" class="w-5 h-5 flex-shrink-0"></i>
-                                <span>Analytics</span>
+                        <div x-data="{ open: false }">
+                            <button @click="open = !open"
+                                class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
+                                <div class="flex items-center gap-3">
+                                    <i data-lucide="bar-chart-3" class="w-5 h-5 flex-shrink-0"></i>
+                                    <span>Analytics</span>
+                                </div>
+                                <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500 transition-transform" :class="open ? 'rotate-90' : ''"></i>
+                            </button>
+                            <div x-show="open" x-cloak class="mt-1 ml-4 pl-4 border-l border-slate-800 space-y-1">
+                                <a href="#" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Sales Stats</a>
                             </div>
-                            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500"></i>
-                        </a>
+                        </div>
 
                         <a href="#"
                             class="flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
@@ -143,26 +161,39 @@
                     </div>
                 </div>
 
+                <!-- Client Group -->
                 <div>
                     <div class="px-3 mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">Client</div>
                     <div class="space-y-1">
-                        <a href="{{ route('admin.customers.index') }}"
-                            class="flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors {{ request()->routeIs('admin.customers*') ? 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30' : 'text-slate-300 hover:bg-slate-800/60' }}">
-                            <div class="flex items-center gap-3">
-                                <i data-lucide="users" class="w-5 h-5 flex-shrink-0"></i>
-                                <span>Client</span>
+                        <div x-data="{ open: false }">
+                            <button @click="open = !open"
+                                class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors {{ request()->routeIs('admin.customers*') ? 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30' : 'text-slate-300 hover:bg-slate-800/60' }}">
+                                <div class="flex items-center gap-3">
+                                    <i data-lucide="users" class="w-5 h-5 flex-shrink-0"></i>
+                                    <span>Client</span>
+                                </div>
+                                <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500 transition-transform" :class="open ? 'rotate-90' : ''"></i>
+                            </button>
+                            <div x-show="open" x-cloak class="mt-1 ml-4 pl-4 border-l border-slate-800 space-y-1">
+                                <a href="{{ route('admin.customers.index') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Client List</a>
+                                <a href="{{ route('admin.customers.create') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Add Client</a>
                             </div>
-                            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500"></i>
-                        </a>
+                        </div>
 
-                        <a href="{{ route('admin.routers.index') }}"
-                            class="flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors {{ request()->routeIs('admin.routers*') ? 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30' : 'text-slate-300 hover:bg-slate-800/60' }}">
-                            <div class="flex items-center gap-3">
-                                <i data-lucide="wifi" class="w-5 h-5 flex-shrink-0"></i>
-                                <span>PPPoE</span>
+                        <div x-data="{ open: false }">
+                            <button @click="open = !open"
+                                class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors {{ request()->routeIs('admin.routers*') ? 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30' : 'text-slate-300 hover:bg-slate-800/60' }}">
+                                <div class="flex items-center gap-3">
+                                    <i data-lucide="wifi" class="w-5 h-5 flex-shrink-0"></i>
+                                    <span>PPPoE</span>
+                                </div>
+                                <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500 transition-transform" :class="open ? 'rotate-90' : ''"></i>
+                            </button>
+                            <div x-show="open" x-cloak class="mt-1 ml-4 pl-4 border-l border-slate-800 space-y-1">
+                                <a href="{{ route('admin.routers.index') }}" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Mikrotik Routers</a>
+                                <a href="#" class="block px-3 py-2 text-xs text-slate-400 hover:text-cyan-400 transition-colors">Profiles</a>
                             </div>
-                            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500"></i>
-                        </a>
+                        </div>
 
                         <a href="{{ route('admin.packages.index') }}"
                             class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
@@ -174,6 +205,40 @@
                             class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
                             <i data-lucide="settings" class="w-5 h-5 flex-shrink-0"></i>
                             <span>Settings</span>
+                        </a>
+                    </div>
+                </div>
+
+                <!-- Network / OLT Group (Added to match video depth) -->
+                <div>
+                    <div class="px-3 mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">Network</div>
+                    <div class="space-y-1">
+                        <a href="{{ route('admin.olt.index') }}"
+                            class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
+                            <i data-lucide="server" class="w-5 h-5 flex-shrink-0"></i>
+                            <span>OLT Devices</span>
+                        </a>
+                        <a href="{{ route('admin.onu.index') }}"
+                            class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
+                            <i data-lucide="hard-drive" class="w-5 h-5 flex-shrink-0"></i>
+                            <span>ONU List</span>
+                        </a>
+                    </div>
+                </div>
+
+                <!-- Admin Group -->
+                <div>
+                    <div class="px-3 mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">Administration</div>
+                    <div class="space-y-1">
+                        <a href="{{ route('admin.zones.index') }}"
+                            class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
+                            <i data-lucide="map-pin" class="w-5 h-5 flex-shrink-0"></i>
+                            <span>Zones</span>
+                        </a>
+                        <a href="{{ route('admin.resellers.index') }}"
+                            class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
+                            <i data-lucide="building-2" class="w-5 h-5 flex-shrink-0"></i>
+                            <span>Resellers</span>
                         </a>
                     </div>
                 </div>
