@@ -40,22 +40,22 @@ class Payment extends Model
         'payment_date' => 'date',
     ];
 
-    public function customer(): BelongsTo
+    public function customer()
     {
         return $this->belongsTo(Customer::class);
     }
 
-    public function invoice(): BelongsTo
+    public function invoice()
     {
         return $this->belongsTo(Invoice::class);
     }
 
-    public function reseller(): BelongsTo
+    public function reseller()
     {
         return $this->belongsTo(Reseller::class);
     }
 
-    public function collector(): BelongsTo
+    public function collector()
     {
         return $this->belongsTo(User::class, 'collected_by');
     }
