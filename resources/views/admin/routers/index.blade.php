@@ -186,31 +186,13 @@
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-slate-300 mb-1.5">API Username <span class="text-rose-400">*</span></label>
-                    <div class="flex gap-2">
-                        <input type="text" x-model="form.username" required placeholder="Enter username"
-                            class="flex-1 px-4 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500">
-                        <button type="button" @click="generateUsername()"
-                            class="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-lg border border-slate-600 text-slate-200 hover:bg-slate-700 text-sm whitespace-nowrap">
-                            <i data-lucide="user-plus" class="w-4 h-4"></i> Generate
-                        </button>
-                    </div>
-                    <p class="mt-1.5 text-[11px] text-slate-500">Auto-format: <span class="text-pink-400 font-mono">tnrsoftApi-&lt;company-initials&gt;-&lt;router-initials&gt;</span></p>
+                    <input type="text" x-model="form.username" required placeholder="Enter username"
+                        class="w-full px-4 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500">
                 </div>
                 <div class="md:col-span-2">
                     <label class="block text-sm font-medium text-slate-300 mb-1.5">API Password <span class="text-rose-400">*</span></label>
-                    <div class="flex gap-2">
-                        <input type="text" x-model="form.password" :required="modal.mode === 'add'" placeholder="Enter password or generate one"
-                            class="flex-1 px-4 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500">
-                        <button type="button" @click="form.password = randomPassword()"
-                            class="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-lg border border-slate-600 text-slate-200 hover:bg-slate-700 text-sm">
-                            <i data-lucide="refresh-cw" class="w-4 h-4"></i> Generate
-                        </button>
-                        <button type="button" @click="copy(form.password)"
-                            class="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-lg border border-slate-600 text-slate-200 hover:bg-slate-700 text-sm">
-                            <i data-lucide="copy" class="w-4 h-4"></i>
-                        </button>
-                    </div>
-                    <p class="mt-1.5 text-[11px] text-slate-500">Click <span class="text-slate-300 font-semibold">Generate</span> for a strong random password, or type your own.</p>
+                    <input type="text" x-model="form.password" :required="modal.mode === 'add'" placeholder="Enter password"
+                        class="w-full px-4 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500">
                 </div>
             </div>
 
@@ -409,25 +391,6 @@ function serverManager() {
 
         openDrawer(server) {
             this.drawer = { open: true, server, busy: false, msg: '', ok: true, pass: '' };
-        },
-
-        initials(word) {
-            return (word || 'MN').replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase() || 'MN';
-        },
-
-        generateUsername() {
-            const company = this.initials('{{ config("app.name", "minju") }}');
-            const router = this.initials(this.form.name || this.form.host || 'rt');
-            this.form.username = 'tnrsoftApi-' + company + '-' + router;
-        },
-
-        randomPassword() {
-            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#$%';
-            let out = '';
-            const buf = new Uint32Array(16);
-            crypto.getRandomValues(buf);
-            for (let i = 0; i < 16; i++) out += chars[buf[i] % chars.length];
-            return out;
         },
 
         async saveServer() {
