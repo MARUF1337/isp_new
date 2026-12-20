@@ -60,7 +60,7 @@
 
     <!-- Sidebar -->
     <aside id="sidebar"
-        class="fixed inset-y-0 left-0 z-50 w-64 bg-white dark:bg-gray-800 border-r border-gray-200 dark:border-gray-700 transform transition-transform duration-300 ease-in-out lg:translate-x-0"
+        class="fixed inset-y-0 left-0 z-50 w-64 bg-slate-900 border-r border-slate-800 transform transition-transform duration-300 ease-in-out lg:translate-x-0"
         :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full'"
         aria-label="Main navigation">
         
@@ -78,44 +78,116 @@
                 </button>
             </div>
 
-            <!-- Navigation -->
-            <nav class="flex-1 overflow-y-auto p-4 space-y-1" aria-label="Main menu">
-                @php
-                    $menu = [
-                        ['icon' => 'layout-dashboard', 'label' => 'Dashboard', 'route' => 'admin.dashboard', 'active' => request()->routeIs('admin.dashboard')],
-                        ['icon' => 'users', 'label' => 'Customers', 'route' => 'admin.customers.index', 'active' => request()->routeIs('admin.customers*')],
-                        ['icon' => 'wifi', 'label' => 'Routers', 'route' => 'admin.routers.index', 'active' => request()->routeIs('admin.routers*')],
-                        ['icon' => 'package', 'label' => 'Packages', 'route' => 'admin.packages.index', 'active' => request()->routeIs('admin.packages*')],
-                        ['icon' => 'file-text', 'label' => 'Invoices', 'route' => 'admin.invoices.index', 'active' => request()->routeIs('admin.invoices*')],
-                        ['icon' => 'credit-card', 'label' => 'Payments', 'route' => 'admin.payments.index', 'active' => request()->routeIs('admin.payments*')],
-                        ['icon' => 'chart-bar', 'label' => 'Reports', 'route' => 'admin.reports.index', 'active' => request()->routeIs('admin.reports*')],
-                        ['icon' => 'map', 'label' => 'Zones', 'route' => 'admin.zones.index', 'active' => request()->routeIs('admin.zones*')],
-                        ['icon' => 'building-2', 'label' => 'Resellers', 'route' => 'admin.resellers.index', 'active' => request()->routeIs('admin.resellers*')],
-                        ['icon' => 'server', 'label' => 'OLT/ONU', 'route' => 'admin.olt.index', 'active' => request()->routeIs('admin.olt*')],
-                        ['icon' => 'settings', 'label' => 'Settings', 'route' => 'admin.settings.index', 'active' => request()->routeIs('admin.settings*')],
-                    ];
-                @endphp
+            <!-- Logo & Profile Header -->
+            <div class="p-4 border-b border-slate-800 flex flex-col items-center text-center bg-slate-900/40">
+                <div class="mb-3 font-extrabold text-lg text-cyan-400 tracking-wider">MINJU ONLINE</div>
+                <div class="w-12 h-12 rounded-full bg-slate-800 flex items-center justify-center text-slate-200 font-bold mb-1 border border-slate-700">
+                    {{ mb_substr(auth()->user()->name ?? 'A', 0, 1) }}
+                </div>
+                <div class="text-sm font-semibold text-white">{{ auth()->user()->name ?? 'Minju Online' }}</div>
+                <div class="text-xs text-slate-400 capitalize">Admin</div>
+            </div>
 
-                @foreach($menu as $item)
-                    <a href="{{ route($item['route']) }}"
-                        class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors
-                            {{ $item['active'] ? 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700' }}"
-                        wire:navigate.hover>
-                        <i data-lucide="{{ $item['icon'] }}" class="w-5 h-5 flex-shrink-0"></i>
-                        <span>{{ $item['label'] }}</span>
-                    </a>
-                @endforeach
+            <!-- Navigation -->
+            <nav class="flex-1 overflow-y-auto p-4 space-y-4" aria-label="Main menu">
+                <div>
+                    <div class="px-3 mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">Navigation</div>
+                    <div class="space-y-1">
+                        <a href="{{ route('admin.dashboard') }}"
+                            class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors {{ request()->routeIs('admin.dashboard') ? 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30' : 'text-slate-300 hover:bg-slate-800/60' }}">
+                            <i data-lucide="layout-dashboard" class="w-5 h-5 flex-shrink-0"></i>
+                            <span>Dashboard</span>
+                        </a>
+
+                        <a href="{{ route('admin.payments.index') }}"
+                            class="flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
+                            <div class="flex items-center gap-3">
+                                <i data-lucide="credit-card" class="w-5 h-5 flex-shrink-0"></i>
+                                <span>Billing</span>
+                            </div>
+                            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500"></i>
+                        </a>
+
+                        <a href="{{ route('admin.reports.index') }}"
+                            class="flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
+                            <div class="flex items-center gap-3">
+                                <i data-lucide="file-text" class="w-5 h-5 flex-shrink-0"></i>
+                                <span>Reports</span>
+                            </div>
+                            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500"></i>
+                        </a>
+
+                        <a href="{{ route('admin.reports.index') }}"
+                            class="flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
+                            <div class="flex items-center gap-3">
+                                <i data-lucide="bar-chart-3" class="w-5 h-5 flex-shrink-0"></i>
+                                <span>Analytics</span>
+                            </div>
+                            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500"></i>
+                        </a>
+
+                        <a href="#"
+                            class="flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
+                            <div class="flex items-center gap-3">
+                                <i data-lucide="message-square" class="w-5 h-5 flex-shrink-0"></i>
+                                <span>SMS & Call</span>
+                            </div>
+                            <span class="px-1.5 py-0.5 text-[10px] font-bold bg-red-500 text-white rounded">New</span>
+                        </a>
+
+                        <a href="#"
+                            class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
+                            <i data-lucide="smartphone" class="w-5 h-5 flex-shrink-0"></i>
+                            <span>Self Recharge</span>
+                        </a>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="px-3 mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">Client</div>
+                    <div class="space-y-1">
+                        <a href="{{ route('admin.customers.index') }}"
+                            class="flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors {{ request()->routeIs('admin.customers*') ? 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30' : 'text-slate-300 hover:bg-slate-800/60' }}">
+                            <div class="flex items-center gap-3">
+                                <i data-lucide="users" class="w-5 h-5 flex-shrink-0"></i>
+                                <span>Client</span>
+                            </div>
+                            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500"></i>
+                        </a>
+
+                        <a href="{{ route('admin.routers.index') }}"
+                            class="flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors {{ request()->routeIs('admin.routers*') ? 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30' : 'text-slate-300 hover:bg-slate-800/60' }}">
+                            <div class="flex items-center gap-3">
+                                <i data-lucide="wifi" class="w-5 h-5 flex-shrink-0"></i>
+                                <span>PPPoE</span>
+                            </div>
+                            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500"></i>
+                        </a>
+
+                        <a href="{{ route('admin.packages.index') }}"
+                            class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
+                            <i data-lucide="package" class="w-5 h-5 flex-shrink-0"></i>
+                            <span>Packages</span>
+                        </a>
+
+                        <a href="{{ route('admin.settings.index') }}"
+                            class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-slate-300 hover:bg-slate-800/60">
+                            <i data-lucide="settings" class="w-5 h-5 flex-shrink-0"></i>
+                            <span>Settings</span>
+                        </a>
+                    </div>
+                </div>
             </nav>
 
             <!-- Footer: Theme toggle + version -->
-            <div class="p-4 border-t border-gray-200 dark:border-gray-700">
+            <div class="p-4 border-t border-slate-800 bg-slate-900/40">
                 <div class="flex items-center justify-between">
-                    <button @click="toggleTheme" class="flex items-center gap-2 p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-sm text-gray-700 dark:text-gray-300" aria-label="Toggle theme">
+                    <button @click="toggleTheme" class="flex items-center gap-2 p-2 rounded-lg hover:bg-slate-800 text-sm text-slate-300" aria-label="Toggle theme">
                         <i data-lucide="sun" class="w-5 h-5 hidden dark:block"></i>
                         <i data-lucide="moon" class="w-5 h-5 dark:hidden"></i>
                         <span>Theme</span>
                     </button>
-                    <span class="text-xs text-gray-500 dark:text-gray-400">v1.0.0</span>
+                    <span class="text-xs text-slate-500">v1.0.0</span>
                 </div>
             </div>
         </div>

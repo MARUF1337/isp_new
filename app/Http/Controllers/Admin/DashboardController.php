@@ -44,6 +44,19 @@ class DashboardController extends Controller
             'billingStats' => $this->billingStats(),
             'networkStats' => $this->networkStats(),
             'charts' => $this->chartData(),
+            'upcomingExpires' => Customer::whereIn('status', ['active', 'online', 'offline'])
+                ->where('expiration_date', '>', now())
+                ->orderBy('expiration_date', 'asc')
+                ->limit(5)
+                ->get(),
+            'latestExpired' => Customer::where('status', 'expired')
+                ->orderBy('expiration_date', 'desc')
+                ->limit(5)
+                ->get(),
+            'topDue' => Customer::where('previous_due', '>', 0)
+                ->orderBy('previous_due', 'desc')
+                ->limit(5)
+                ->get(),
         ];
     }
 
