@@ -8,6 +8,7 @@ use App\Models\Router;
 use App\Models\RouterProfile;
 use App\Services\MikroTik\MikroTikException;
 use App\Services\MikroTik\ProvisioningService;
+use App\Support\PackageSchema;
 use Illuminate\Http\Request;
 
 class PackageController extends Controller
@@ -131,6 +132,7 @@ class PackageController extends Controller
         ]);
 
         $data = $this->validated($request);
+        $data = PackageSchema::onlyExistingColumns($data);
 
         $profileName = trim((string) $request->input('profile_name', ''));
         if ($profileName === '') {
@@ -208,6 +210,7 @@ class PackageController extends Controller
     public function update(Request $request, Package $package)
     {
         $data = $this->validated($request, $package->id);
+        $data = PackageSchema::onlyExistingColumns($data);
 
         // Optional remap to another profile (created on the router when missing).
         $profileName = trim((string) $request->input('profile_name', ''));
