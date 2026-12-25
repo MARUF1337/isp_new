@@ -69,4 +69,42 @@ class SettingsController extends Controller
 
         return redirect()->route('admin.settings.index', $data['group'])->with('success', 'Settings saved.');
     }
+
+    public function setup()
+    {
+        $settings = Setting::whereIn('group', ['setup', 'sms'])->orderBy('group')->orderBy('key')->get()->groupBy('group');
+
+        return view('admin.settings.setup', [
+            'company' => $settings->get('setup', collect()),
+            'sms' => $settings->get('sms', collect()),
+        ]);
+    }
+
+    public function saveSetup(Request $request)
+    {
+        $data = $request->validate([
+            'settings' => 'nullable|array',
+            'settings.*' => 'nullable',
+        ]);
+
+        foreach ($data['settings'] ?? [] as $key => $value) {
+            $setting = Setting::where('key', $key)->first();
+            if (!$setting) {
+                continue;
+            }
+
+            $cast = $setting->type ?? 'text';
+            $value = match ($cast) {
+                'boolean' => (bool) $value,
+                'integer' => (int) $value,
+                'float', 'decimal' => (float) $value,
+                default => $value,
+            };
+
+            $group = in_array($key, ['company_name', 'company_email', 'owner_phone', 'support_no', 'address', 'company_logo'], true) ? 'setup' : 'sms';
+            Setting::set($key, $value, $group);
+        }
+
+        return back()->with('success', 'Settings saved.');
+    }
 }

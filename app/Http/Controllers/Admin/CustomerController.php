@@ -14,6 +14,7 @@ use App\Models\OltDevice;
 use App\Services\Billing\BillingEngine;
 use App\Services\MikroTik\ProvisioningService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
 use Maatwebsite\Excel\Facades\Excel;
@@ -28,6 +29,9 @@ class CustomerController extends Controller
     public function index(Request $request)
     {
         $query = Customer::with(['router', 'package', 'zone', 'reseller']);
+        $pending = in_array($request->status, ['pending', 'pending_activation'], true);
+        $query->where('status', $pending ? '=' : '!=', 'pending_activation')
+            ->withMax('payments as last_payment_date', 'payment_date');
 
         // Tab filters
         if ($tab = $request->get('tab')) {
@@ -56,13 +60,16 @@ class CustomerController extends Controller
         // Filters
         foreach (['router_id', 'package_id', 'zone_id', 'reseller_id', 'status'] as $filter) {
             if ($value = $request->get($filter)) {
-                $query->where($filter, $value);
+                if ($filter !== 'status' || ! $pending) {
+                    $query->where($filter, $value);
+                }
             }
         }
 
         $customers = $query->latest()->paginate(25)->withQueryString();
 
         return view('admin.customers.index', [
+            'pending' => $pending,
             'customers' => $customers,
             'routers' => Router::orderBy('name')->get(),
             'packages' => Package::orderBy('name')->get(),
@@ -85,6 +92,14 @@ class CustomerController extends Controller
     public function store(Request $request)
     {
         $data = $this->validated($request);
+        $request->validate(['mode'=>'sometimes|required|in:new,only','portal_password'=>'nullable|string|max:72']);
+        $only = $request->input('mode') === 'only';
+        $plan = Package::whereKey($data['package_id'])->where('router_id',$data['router_id'])->where('is_active',true)->first();
+        if (!$plan) {
+            return back()->withInput()->withErrors(['package_id'=>'Choose an active package on the selected router.']);
+        }
+        $data['connection_type'] = $plan->connection_type;
+        $data['monthly_bill'] ??= $plan->monthly_price;
 
         // Duplicate PPPoE username check (DB + router)
         if (Customer::where('pppoe_username', $data['pppoe_username'] ?? '')->exists()) {
@@ -92,20 +107,33 @@ class CustomerController extends Controller
         }
 
         $data['customer_id'] = 'CUST-' . strtoupper(\Illuminate\Support\Str::random(3)) . str_pad((string) (Customer::withTrashed()->max('id') + 1), 5, '0', STR_PAD_LEFT);
-        $data['portal_password'] = Hash::make($data['portal_password'] ?? 'password');
+        $data['portal_password'] = Hash::make($request->input('portal_password') ?: \Illuminate\Support\Str::random(32));
         $data['status'] = 'pending_activation';
         $data['provisioning_status'] = 'pending';
         $data['expiration_date'] = $data['expiration_date'] ?? now()->toDateString();
         $data['registration_date'] = $data['registration_date'] ?? now()->toDateString();
 
-        $customer = Customer::create($data);
+        DB::transaction(function () use ($data, $only) {
+            $customer = Customer::create($data);
+            if (!$only) {
+                $this->billing->renewCustomer($customer, ['amount'=>$customer->monthly_bill], true);
+            }
+        });
+        return redirect()->route('admin.customers.index', $only ? ['status'=>'pending_activation'] : [])
+            ->with('success', $only ? 'Client added to Pending Accounts.' : 'Client created and recharged for one month.');
+    }
 
-        if ($request->boolean('activate_now')) {
-            return $this->activate($customer);
-        }
-
-        return redirect()->route('admin.customers.show', $customer)
-            ->with('success', 'Customer created. Use Activate to provision on the router.');
+    public function renewPending(Request $request)
+    {
+        $data = $request->validate(['ids'=>'required|array|min:1|max:100','ids.*'=>'required|integer|distinct|exists:customers,id']);
+        $count = DB::transaction(function () use ($data) {
+            $customers = Customer::whereKey($data['ids'])->where('status','pending_activation')->orderBy('id')->lockForUpdate()->get();
+            foreach ($customers as $customer) {
+                $this->billing->renewCustomer($customer, ['amount'=>$customer->monthly_bill ?: $customer->package->monthly_price], true);
+            }
+            return $customers->count();
+        });
+        return redirect()->route('admin.customers.index')->with('success', "Renewed {$count} pending accounts.");
     }
 
     public function show(Customer $customer)

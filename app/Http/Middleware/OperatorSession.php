@@ -1,0 +1,23 @@
+<?php
+
+namespace App\Http\Middleware;
+
+use Closure;
+use Illuminate\Http\Request;
+
+class OperatorSession
+{
+    public function handle(Request $r, Closure $next)
+    {
+        $u = $r->user();
+        abort_unless($u->is_active, 403);
+        if ($u->managed_access && ! $u->hasAnyRole(['admin', 'super-admin'])) {
+            if ($r->routeIs('admin.dashboard')) {
+                return redirect()->route('admin.operator');
+            }
+            abort_unless($r->routeIs('admin.operator', 'admin.operator.*', 'admin.return-admin'), 403);
+        }
+
+        return $next($r);
+    }
+}

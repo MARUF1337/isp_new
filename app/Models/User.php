@@ -11,6 +11,9 @@ use Spatie\Permission\Traits\HasRoles;
 
 class User extends Authenticatable
 {
+    use \Illuminate\Database\Eloquent\SoftDeletes;
+
+    protected $attributes = ['is_active' => true];
     use HasFactory, Notifiable, HasApiTokens, HasRoles;
 
     protected $fillable = [

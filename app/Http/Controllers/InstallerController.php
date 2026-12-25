@@ -53,6 +53,7 @@ class InstallerController extends Controller
 
     public function testDatabase(Request $request)
     {
+        abort_if($this->isInstalled(), 403);
         $data = $request->validate([
             'host' => 'required|string',
             'port' => 'required|integer|min:1|max:65535',
@@ -92,6 +93,7 @@ class InstallerController extends Controller
 
     public function createAdmin(Request $request)
     {
+        abort_if($this->isInstalled(), 403);
         $data = $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|email|max:255',

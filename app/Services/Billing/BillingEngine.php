@@ -21,9 +21,9 @@ class BillingEngine
      * Renew a customer: record payment, extend expiry, re-enable on router.
      * Extend basis: from current expiry (if still valid) or from payment date (if expired).
      */
-    public function renewCustomer(Customer $customer, array $data): array
+    public function renewCustomer(Customer $customer, array $data, bool $initialMonth = false): array
     {
-        return DB::transaction(function () use ($customer, $data) {
+        return DB::transaction(function () use ($customer, $data, $initialMonth) {
             $package = $customer->package;
 
             $amount = (float) ($data['amount'] ?? $package->monthly_price);
@@ -53,7 +53,7 @@ class BillingEngine
             $basis = $customer->expiration_date && $customer->expiration_date->toDateString() > $today->toDateString()
                 ? $customer->expiration_date
                 : $today;
-            $newExpiry = $package->expiryFrom($basis)->toDateString();
+            $newExpiry = $initialMonth ? $today->copy()->addMonthNoOverflow()->toDateString() : $package->expiryFrom($basis)->toDateString();
 
             // Advance handling: overpayment goes to advance balance
             $advance = 0;
@@ -83,7 +83,20 @@ class BillingEngine
             ]);
 
             // Re-enable on router (queued if offline)
-            $provision = $this->mikrotik->enableCustomer($customer->fresh());
+            if ($initialMonth) {
+                DB::afterCommit(function () use ($customer) {
+                    try {
+                        $result = $this->mikrotik->provisionCustomer($customer->fresh());
+                        $customer->update(['provisioning_status' => $result['ok'] ? 'provisioned' : 'failed']);
+                    } catch (\Throwable $error) {
+                        report($error);
+                        $customer->update(['provisioning_status' => 'failed']);
+                    }
+                });
+                $provision = ['queued' => true];
+            } else {
+                $provision = $this->mikrotik->enableCustomer($customer->fresh());
+            }
 
             // If expired date passed, activation date may be null
             if (! $customer->activation_date) {

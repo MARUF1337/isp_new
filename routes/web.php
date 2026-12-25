@@ -51,8 +51,20 @@ Route::post('/logout', [LoginController::class, 'logout'])->middleware('auth')->
 | Admin area
 |--------------------------------------------------------------------------
 */
-Route::middleware(['auth', 'installed'])->prefix('admin')->name('admin.')->group(function () {
+Route::middleware(['auth', 'installed', \App\Http\Middleware\OperatorSession::class])->prefix('admin')->name('admin.')->group(function () {
+    Route::get('operator', [\App\Http\Controllers\Admin\UserAccessController::class, 'home'])->name('operator');
+    Route::get('operator/clients/{customer}/{action}', [\App\Http\Controllers\Admin\UserAccessController::class, 'client'])->whereIn('action',['print','log'])->name('operator.view');
+    Route::post('operator/clients/{customer}/{action}', [\App\Http\Controllers\Admin\UserAccessController::class, 'client'])->whereIn('action',['enable','disable','disconnect','update'])->name('operator.change');
+    Route::post('return-admin', [\App\Http\Controllers\Admin\UserAccessController::class, 'restore'])->name('return-admin');
     // Dashboard
+    Route::middleware(\App\Http\Middleware\ManageUserAccounts::class)->group(function () {
+        Route::get('users/{user}/access/{section}', [\App\Http\Controllers\Admin\UserAccessController::class, 'edit'])->whereIn('section',['permissions','plans','zones'])->name('users.access');
+        Route::put('users/{user}/access/{section}', [\App\Http\Controllers\Admin\UserAccessController::class, 'update'])->whereIn('section',['permissions','plans','zones'])->name('users.access.save');
+        Route::post('users/{user}/login', [\App\Http\Controllers\Admin\UserAccessController::class, 'login'])->name('users.login');
+        Route::get('users/export', [\App\Http\Controllers\Admin\UserManagerController::class, 'export'])->name('users.export');
+        Route::resource('users', \App\Http\Controllers\Admin\UserManagerController::class);
+        Route::post('users/{user}/recharge', [\App\Http\Controllers\Admin\UserManagerController::class, 'recharge'])->name('users.recharge');
+    });
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
     Route::get('/widgets/poll', [DashboardController::class, 'poll'])->name('dashboard.poll');
 
@@ -87,6 +99,7 @@ Route::middleware(['auth', 'installed'])->prefix('admin')->name('admin.')->group
     Route::post('packages/{package}/toggle', [PackageController::class, 'toggle'])->name('packages.toggle');
 
     // Customers
+    Route::post('pending-accounts/renew', [CustomerController::class, 'renewPending'])->name('customers.renew-pending');
     Route::resource('customers', CustomerController::class);
     Route::post('customers/{customer}/activate', [CustomerController::class, 'activate'])->name('customers.activate');
     Route::post('customers/{customer}/suspend', [CustomerController::class, 'suspend'])->name('customers.suspend');
@@ -160,6 +173,10 @@ Route::middleware(['auth', 'installed'])->prefix('admin')->name('admin.')->group
     // Settings
     Route::get('settings/{group?}', [SettingsController::class, 'index'])->name('settings.index');
     Route::post('settings', [SettingsController::class, 'save'])->name('settings.save');
+
+    // Account Setup Settings
+    Route::get('setup', [SettingsController::class, 'setup'])->name('settings.setup');
+    Route::post('setup', [SettingsController::class, 'saveSetup'])->name('settings.save-setup');
 
     // Media Links (FTP / TV)
     Route::get('media-links', [MediaLinkController::class, 'index'])->name('media-links.index');
