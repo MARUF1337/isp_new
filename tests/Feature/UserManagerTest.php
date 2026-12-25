@@ -13,6 +13,17 @@ class UserManagerTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_existing_account_can_log_in_when_soft_delete_column_is_missing(): void
+    {
+        $user = User::factory()->create();
+        \Illuminate\Support\Facades\Schema::table('users', fn ($table) => $table->dropColumn('deleted_at'));
+        $this->post(route('login.attempt'), ['email' => $user->email, 'password' => 'password'])
+            ->assertRedirect(route('admin.dashboard'));
+        $this->assertAuthenticatedAs($user);
+        $user->delete();
+        $this->assertNull(User::find($user->id));
+    }
+
     public function test_manager_can_create_recharge_and_open_a_restricted_account(): void
     {
         Setting::set('app.installed', true);

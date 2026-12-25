@@ -12,6 +12,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->web(prepend: [\App\Http\Middleware\EnsureUserSchema::class]);
         $middleware->alias([
             'installed' => \App\Http\Middleware\EnsureInstalled::class,
         ]);
