@@ -127,7 +127,7 @@
         <div class="grid md:grid-cols-2 gap-4">
             <div>
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">MAC Address</label>
-                <input type="text" name="mac_address" value="{{ old('mac_address', $customer->mac_address) }}" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm font-mono">
+                <input type="text" id="mac-address" name="mac_address" value="{{ old('mac_address', $customer->mac_address) }}" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm font-mono">
             </div>
             <div>
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Static IP</label>

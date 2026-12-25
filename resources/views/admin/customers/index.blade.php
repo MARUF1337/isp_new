@@ -142,7 +142,7 @@
                                 <a href="{{ route('admin.customers.show', $customer) }}" class="font-medium text-gray-900 dark:text-white hover:text-sky-600">{{ $customer->full_name }}</a>
                                 <p class="text-xs text-gray-500">{{ $customer->customer_id }}</p>
                             </td>
-                            <td class="px-4 py-3 font-mono text-xs">{{ $customer->pppoe_username }}</td>
+                            <td class="px-4 py-3 font-mono text-xs"><a class="text-sky-600 hover:underline" href="{{ route('admin.customers.show', $customer) }}">{{ $customer->pppoe_username ?: $customer->customer_id }}</a></td>
                             <td class="px-4 py-3">{{ $customer->package->name ?? '—' }}</td>
                             <td class="px-4 py-3 text-xs text-gray-500">{{ $customer->router->name ?? '—' }}</td>
                             <td class="px-4 py-3 text-xs">{{ $customer->phone_primary }}</td>

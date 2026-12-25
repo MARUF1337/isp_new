@@ -143,12 +143,22 @@ class CustomerController extends Controller
     {
         $customer->load(['router', 'package.routerProfile', 'zone', 'branch', 'subZone', 'reseller', 'olt']);
 
+        $onu = \App\Models\OnuDevice::with('olt')->where('customer_id', $customer->id)->latest('updated_at')->first();
+        if (!$onu && $customer->onu_serial) {
+            $onu = \App\Models\OnuDevice::with('olt')->whereNull('customer_id')
+                ->where('serial_number', $customer->onu_serial)
+                ->when($customer->olt_id, fn ($q, $id) => $q->where('olt_id', $id))->first();
+        }
+
         return view('admin.customers.show', [
+            'onu' => $onu,
+            'activeSession' => $customer->sessions()->active()->whereNull('disconnected_at')->latest('connected_at')->first(),
+            'lastLogout' => $customer->sessions()->whereNotNull('disconnected_at')->latest('disconnected_at')->first()?->disconnected_at,
             'customer' => $customer,
             'invoices' => $customer->invoices()->latest()->limit(20)->get(),
             'payments' => $customer->payments()->latest()->limit(20)->get(),
             'transactions' => $customer->transactions()->latest()->limit(20)->get(),
-            'sessions' => $customer->sessions()->latest()->limit(20)->get(),
+            'sessions' => $customer->sessions()->latest('connected_at')->limit(20)->get(),
         ]);
     }
 
@@ -458,6 +468,7 @@ class CustomerController extends Controller
                 '{ISPSupportNumber}' => $support,
             ]);
             $groups[$message][$phone] = $phone;
+            $recipients[$message][] = $customer;
         }
 
         $user = $request->user();
@@ -468,6 +479,12 @@ class CustomerController extends Controller
 
         $accepted = 0;
         foreach ($groups as $message => $phones) {
+            $events = [];
+            foreach ($recipients[$message] as $recipient) {
+                $body = $recipient->pppoe_password
+                    ? str_replace($recipient->pppoe_password, '[hidden]', (string) $message) : (string) $message;
+                $events[] = \App\Support\ClientEvents::record($recipient, 'pending', $body, 'sms');
+            }
             try {
                 $response = \Illuminate\Support\Facades\Http::withToken($gateway['token'])
                     ->timeout(15)->withoutRedirecting()->post($gateway['url'], [
@@ -478,6 +495,7 @@ class CustomerController extends Controller
             } catch (\Illuminate\Http\Client\ConnectionException $exception) {
                 $confirmed = false;
             }
+            DB::table('client_events')->whereIn('id', $events)->update(['policy' => $confirmed ? 'accepted' : 'failed']);
             if (! $confirmed) {
                 $user->increment('sms_limit', $credits - $accepted);
                 return redirect()->route('admin.customers.index')->with('error', "Gateway confirmed $accepted of $credits SMS. Verify delivery before retrying.");

@@ -115,6 +115,8 @@ Route::middleware(['auth', 'installed', \App\Http\Middleware\OperatorSession::cl
     Route::post('customers/{customer}/change-password', [CustomerController::class, 'changePassword'])->name('customers.change-password');
     Route::post('customers/{customer}/mark-left', [CustomerController::class, 'markLeft'])->name('customers.mark-left');
     Route::post('customers/{customer}/restore', [CustomerController::class, 'restore'])->name('customers.restore');
+    Route::get('customers/{customer}/logs/{tab?}', [\App\Http\Controllers\Admin\ClientHistoryController::class, 'logs'])->name('customers.logs');
+    Route::get('customers/{customer}/agreement', [\App\Http\Controllers\Admin\ClientHistoryController::class, 'agreement'])->name('customers.agreement');
     Route::get('customers/{customer}/print', [CustomerController::class, 'print'])->name('customers.print');
     Route::get('customers-export', [CustomerController::class, 'export'])->name('customers.export');
     Route::post('customers/bulk-action', [CustomerController::class, 'bulkAction'])->name('customers.bulk');

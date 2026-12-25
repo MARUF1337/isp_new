@@ -368,6 +368,7 @@ class PackageProfileTest extends TestCase
         ])->assertSessionHas('success');
         \Illuminate\Support\Facades\Http::assertSent(fn ($request) => $request['message'] === 'Hello Bulk client'
             && $request['recipients'] === [$client->phone_primary]);
+        $this->get(route('admin.customers.logs',[$client,'sms']))->assertOk()->assertSee('Hello Bulk client')->assertSee('Accepted');
         $this->assertEquals(0, auth()->user()->fresh()->sms_limit);
         \Illuminate\Support\Facades\Http::assertSentCount(1);
     }
@@ -395,7 +396,26 @@ class PackageProfileTest extends TestCase
                     return $rows->perPage() === 20;
                 });
         }
+        $client->update(['pppoe_username'=>'demo-account','mac_address'=>'AA:BB:CC:11:22:33']);
+        $client->update(['mac_address'=>'AA:BB:CC:44:55:66']);
+        $client->sessions()->create([
+            'router_id'=>$router->id, 'connected_at'=>now()->subHour(), 'uptime_seconds'=>3600,
+            'ip_address'=>'10.0.0.55', 'bytes_in'=>1048576, 'bytes_out'=>524288,
+        ]);
+        $this->get(route('admin.customers.index',['search'=>'demo-account']))
+            ->assertOk()->assertSee('href="'.route('admin.customers.show',$client).'">demo-account</a>', false);
+        $this->get(route('admin.customers.show',$client))->assertOk()
+            ->assertSeeInOrder(['Account Information','Billing Information','Server Information','demo-account','10.0.0.55','01:00:00','1.50 MB','ONU Information']);
+        $this->get(route('admin.customers.logs',$client))->assertOk()->assertSee('MAC Address History')->assertSee('AA:BB:CC:11:22:33')->assertSee('AA:BB:CC:44:55:66')->assertSee('Previous')->assertDontSee('Call Logs');
+        foreach (['sms'=>'SMS History','task'=>'demo-account','sessions'=>'10.0.0.55','recharge'=>'Recharge / Balance History'] as $tab=>$expected) {
+            $this->get(route('admin.customers.logs',[$client,$tab]))->assertOk()->assertSee($expected);
+        }
+        $this->get(route('admin.customers.logs',[$client,'call']))->assertNotFound();
+        $this->get(route('admin.customers.agreement',$client))->assertOk()->assertSee('Download PDF')->assertSee('demo-account');
+        $pdf = $this->get(route('admin.customers.agreement',[$client,'pdf'=>1]))->assertOk()->assertDownload("agreement-{$client->id}.pdf");
+        $this->assertSame(1, preg_match_all('~/Type\s*/Page\b~', $pdf->getContent()));
         $client->update(['status'=>'pending_activation']);
+        $this->get(route('admin.customers.show',$client))->assertOk()->assertSee('Awaiting renewal');
         $this->get(route('admin.customers.index', ['status'=>'pending']))->assertOk()
             ->assertSee('Bulk SMS')->assertSee('More Actions')->assertSee('Export (current page)');
         $this->mock(ProvisioningService::class)->shouldReceive('provisionCustomer')->once()->andReturn(['ok'=>true]);
@@ -403,6 +423,9 @@ class PackageProfileTest extends TestCase
             'ids'=>[$client->id], 'pending'=>1, 'days'=>1,
         ])->assertOk();
         $this->post(route('admin.customers.renew-confirm'), ['batch'=>$preview->viewData('batch')])->assertSessionHas('success');
+        $this->get(route('admin.customers.show', $client))->assertOk()->assertSee('01-02-2028');
+        $this->get(route('admin.customers.logs',[$client,'recharge']))->assertOk()->assertSee('Renewal Plan');
+        $this->get(route('admin.customers.logs',[$client,'task']))->assertOk()->assertSee('Expiration date changed');
         $this->assertSame('2028-02-01', $client->fresh()->expiration_date->toDateString());
         foreach (['expire-3', 'expire-7'] as $filter) {
             $this->get(route('admin.customers.index', compact('filter')))->assertOk()->assertSee('Day20');

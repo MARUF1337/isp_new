@@ -20,6 +20,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        \App\Models\Customer::observe(\App\Support\ClientEvents::class);
+
         // Self-healing: ensure broadcast_notifications exists (production may not have run migrations).
         try {
             if (! Schema::hasTable('broadcast_notifications')) {

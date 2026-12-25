@@ -2,84 +2,15 @@
 @section('title', $customer->full_name)
 
 @section('content')
-<div class="flex flex-col lg:flex-row lg:items-start gap-6">
-    {{-- Left column --}}
-    <div class="lg:w-2/3 space-y-6">
-        {{-- Header card --}}
-        <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6">
-            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                <div class="flex items-center gap-4">
-                    <div class="w-14 h-14 rounded-full bg-sky-100 dark:bg-sky-900/40 flex items-center justify-center">
-                        <span class="text-xl font-bold text-sky-700 dark:text-sky-300">{{ mb_substr($customer->full_name, 0, 1) }}</span>
-                    </div>
-                    <div>
-                        <h1 class="text-xl font-bold text-gray-900 dark:text-white">{{ $customer->full_name }}</h1>
-                        <p class="text-sm text-gray-500">{{ $customer->customer_id }} · <span class="font-mono">{{ $customer->pppoe_username }}</span></p>
-                    </div>
-                </div>
-                <div class="flex flex-wrap items-center gap-2">
-                    @php
-                        $statusStyles = [
-                            'active' => 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400',
-                            'online' => 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400',
-                            'offline' => 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400',
-                            'expired' => 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400',
-                            'suspended' => 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400',
-                            'disabled' => 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400',
-                            'left' => 'bg-gray-100 text-gray-400 dark:bg-gray-700 dark:text-gray-500',
-                            'pending_activation' => 'bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-400',
-                        ];
-                    @endphp
-                    <span class="px-2.5 py-1 rounded-full text-xs font-medium {{ $statusStyles[$customer->status] ?? '' }}">{{ ucfirst(str_replace('_', ' ', $customer->status)) }}</span>
-                    <span class="text-xs text-gray-500">Expires {{ $customer->expiration_date?->format('d M Y') }} ({{ $customer->days_remaining }}d left)</span>
-                </div>
-            </div>
-
-            {{-- Quick actions --}}
-            <div class="mt-5 flex flex-wrap gap-2 pt-4 border-t border-gray-200 dark:border-gray-700">
-                @if($customer->status === 'pending_activation')
-                    <a class="text-sky-600" href="{{ route('admin.customers.index',['status'=>'pending','search'=>$customer->customer_id]) }}">Bulk Renew in Pending Accounts</a>
-                @else
-                @if(in_array($customer->status, ['active', 'online', 'offline', 'expired']))
-                    <form method="POST" action="{{ route('admin.customers.suspend', $customer) }}">@csrf
-                        <button class="px-3.5 py-2 text-sm font-medium rounded-lg border border-amber-300 text-amber-700 dark:border-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-500/10 inline-flex items-center gap-1.5"><i data-lucide="pause" class="w-4 h-4"></i>Suspend</button>
-                    </form>
-                @endif
-                @if($customer->status === 'suspended')
-                    <form method="POST" action="{{ route('admin.customers.unsuspend', $customer) }}">@csrf
-                        <button class="px-3.5 py-2 text-sm font-medium rounded-lg border border-emerald-300 text-emerald-700 dark:border-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 inline-flex items-center gap-1.5"><i data-lucide="play" class="w-4 h-4"></i>Unsuspend</button>
-                    </form>
-                @endif
-                @if(!in_array($customer->status, ['disabled', 'left']))
-                    <form method="POST" action="{{ route('admin.customers.disable', $customer) }}" onsubmit="return confirm('Disable customer and disconnect from router?')">@csrf
-                        <button class="px-3.5 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 inline-flex items-center gap-1.5"><i data-lucide="ban" class="w-4 h-4"></i>Disable</button>
-                    </form>
-                @endif
-                <button type="button" onclick="openModal('renewModal')" class="px-3.5 py-2 text-sm font-medium rounded-lg bg-sky-600 text-white hover:bg-sky-700 inline-flex items-center gap-1.5"><i data-lucide="refresh-cw" class="w-4 h-4"></i>Renew</button>
-                <button type="button" onclick="openModal('rechargeModal')" class="px-3.5 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 inline-flex items-center gap-1.5"><i data-lucide="wallet" class="w-4 h-4"></i>Recharge</button>
-                <button type="button" onclick="openModal('packageModal')" class="px-3.5 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 inline-flex items-center gap-1.5"><i data-lucide="repeat" class="w-4 h-4"></i>Change Package</button>
-                <button type="button" onclick="openModal('passwordModal')" class="px-3.5 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 inline-flex items-center gap-1.5"><i data-lucide="key-round" class="w-4 h-4"></i>Password</button>
-                <form method="POST" action="{{ route('admin.customers.disconnect', $customer) }}">@csrf
-                    <button class="px-3.5 py-2 text-sm font-medium rounded-lg border border-rose-300 text-rose-700 dark:border-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 inline-flex items-center gap-1.5"><i data-lucide="unlink" class="w-4 h-4"></i>Disconnect</button>
-                </form>
-                <a href="{{ route('admin.customers.print', $customer) }}" target="_blank" class="px-3.5 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 inline-flex items-center gap-1.5"><i data-lucide="printer" class="w-4 h-4"></i>Print</a>
-                @if(!in_array($customer->status, ['left']))
-                    <form method="POST" action="{{ route('admin.customers.mark-left', $customer) }}" onsubmit="return confirm('Mark as LEFT? Financial records are preserved.')">@csrf
-                        <button class="px-3.5 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 inline-flex items-center gap-1.5"><i data-lucide="user-minus" class="w-4 h-4"></i>Mark Left</button>
-                    </form>
-                @endif
-                @endif
-                <a href="{{ route('admin.customers.edit', $customer) }}" class="px-3.5 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 inline-flex items-center gap-1.5"><i data-lucide="pencil" class="w-4 h-4"></i>Edit</a>
-            </div>
-        </div>
-
-        {{-- Tabs --}}
+@include('admin.customers._information')
+<details id="client-history" class="mt-4">
+    <summary class="cursor-pointer py-2">Invoices, payments, sessions & transactions</summary>
         <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden">
             <div class="border-b border-gray-200 dark:border-gray-700 px-4 pt-3">
                 <div class="flex gap-4 overflow-x-auto">
                     @php $sections = ['invoices' => 'Invoices', 'payments' => 'Payments', 'sessions' => 'Sessions', 'transactions' => 'Transactions']; @endphp
                     @foreach($sections as $key => $label)
-                        <button onclick="showTab('{{ $key }}', this)" class="pb-3 text-sm font-medium border-b-2 {{ $loop->first ? 'border-sky-600 text-sky-600' : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300' }} whitespace-nowrap">{{ $label }}</button>
+                        <button id="history-{{ $key }}" onclick="showTab('{{ $key }}', this)" class="pb-3 text-sm font-medium border-b-2 {{ $loop->first ? 'border-sky-600 text-sky-600' : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300' }} whitespace-nowrap">{{ $label }}</button>
                     @endforeach
                 </div>
             </div>
@@ -139,16 +70,17 @@
                     <table class="w-full text-sm">
                         <thead class="bg-gray-50 dark:bg-gray-700/50 text-gray-500"><tr>
                             <th class="text-left px-4 py-2.5 font-medium">Started</th><th class="text-left px-4 py-2.5 font-medium">Ended</th>
-                            <th class="text-left px-4 py-2.5 font-medium">IP</th><th class="text-left px-4 py-2.5 font-medium">MAC</th><th class="text-left px-4 py-2.5 font-medium">Uptime</th>
+                            <th class="text-left px-4 py-2.5 font-medium">IP</th><th class="text-left px-4 py-2.5 font-medium">MAC</th><th class="text-left px-4 py-2.5 font-medium">Uptime</th><th class="text-left px-4 py-2.5 font-medium">In / Out</th>
                         </tr></thead>
                         <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
                             @foreach($sessions as $session)
                                 <tr>
-                                    <td class="px-4 py-2.5 text-xs">{{ $session->started_at ?? $session->created_at?->format('d M H:i') }}</td>
-                                    <td class="px-4 py-2.5 text-xs">{{ $session->ended_at?->format('d M H:i') ?? '—' }}</td>
+                                    <td class="px-4 py-2.5 text-xs">{{ $session->connected_at?->format('d M H:i') }}</td>
+                                    <td class="px-4 py-2.5 text-xs">{{ $session->disconnected_at?->format('d M H:i') ?? '—' }}</td>
                                     <td class="px-4 py-2.5 font-mono text-xs">{{ $session->ip_address ?? '—' }}</td>
                                     <td class="px-4 py-2.5 font-mono text-xs">{{ $session->mac_address ?? '—' }}</td>
-                                    <td class="px-4 py-2.5 text-xs">{{ $session->uptime ?? '—' }}</td>
+                                    <td class="px-4 py-2.5 text-xs">{{ $session->formatted_uptime ?? '—' }}</td>
+                                    <td class="px-4 py-2.5 text-xs">{{ $session->traffic_display }}</td>
                                 </tr>
                             @endforeach
                         </tbody>
@@ -180,50 +112,8 @@
                 @endif
             </div>
         </div>
-    </div>
+</details>
 
-    {{-- Right column --}}
-    <div class="lg:w-1/3 space-y-6">
-        <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
-            <h2 class="font-semibold text-gray-900 dark:text-white mb-3">Connection Info</h2>
-            <dl class="space-y-2.5 text-sm">
-                <div class="flex justify-between"><dt class="text-gray-500">Router</dt><dd class="font-medium">{{ $customer->router->name ?? '—' }}</dd></div>
-                <div class="flex justify-between"><dt class="text-gray-500">Package</dt><dd class="font-medium">{{ $customer->package->name ?? '—' }}</dd></div>
-                <div class="flex justify-between"><dt class="text-gray-500">Profile</dt><dd class="font-mono text-xs">{{ $customer->package->routerProfile->name ?? 'orphaned' }}</dd></div>
-                <div class="flex justify-between"><dt class="text-gray-500">Speed</dt><dd>{{ $customer->package ? number_format($customer->package->download_speed / 1000, 0) . 'M / ' . number_format($customer->package->upload_speed / 1000, 0) . 'M' : '—' }}</dd></div>
-                <div class="flex justify-between"><dt class="text-gray-500">Type</dt><dd class="uppercase text-xs font-medium">{{ $customer->connection_type }}</dd></div>
-                <div class="flex justify-between"><dt class="text-gray-500">Provisioning</dt><dd><span class="px-2 py-0.5 rounded text-xs {{ $customer->provisioning_status === 'provisioned' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400' : ($customer->provisioning_status === 'failed' ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400' : 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400') }}">{{ $customer->provisioning_status }}</span></dd></div>
-                <div class="flex justify-between"><dt class="text-gray-500">MAC</dt><dd class="font-mono text-xs">{{ $customer->mac_address ?? '—' }}</dd></div>
-                <div class="flex justify-between"><dt class="text-gray-500">Static IP</dt><dd class="font-mono text-xs">{{ $customer->static_ip ?? '—' }}</dd></div>
-                <div class="flex justify-between"><dt class="text-gray-500">ONU</dt><dd class="font-mono text-xs">{{ $customer->onu_serial ?? '—' }}</dd></div>
-            </dl>
-        </div>
-
-        <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
-            <h2 class="font-semibold text-gray-900 dark:text-white mb-3">Financial Summary</h2>
-            <dl class="space-y-2.5 text-sm">
-                <div class="flex justify-between"><dt class="text-gray-500">Monthly Bill</dt><dd class="font-medium">৳{{ number_format($customer->monthly_bill, 2) }}</dd></div>
-                <div class="flex justify-between"><dt class="text-gray-500">Previous Due</dt><dd class="{{ $customer->previous_due > 0 ? 'text-rose-600 font-semibold' : '' }}">৳{{ number_format($customer->previous_due, 2) }}</dd></div>
-                <div class="flex justify-between"><dt class="text-gray-500">Advance Balance</dt><dd class="text-emerald-600">৳{{ number_format($customer->advance_balance, 2) }}</dd></div>
-                <div class="flex justify-between border-t border-gray-200 dark:border-gray-700 pt-2.5"><dt class="text-gray-500">Installation</dt><dd>৳{{ number_format($customer->installation_charge, 2) }}</dd></div>
-                <div class="flex justify-between"><dt class="text-gray-500">Zone</dt><dd>{{ $customer->zone->name ?? '—' }}</dd></div>
-                <div class="flex justify-between"><dt class="text-gray-500">Reseller</dt><dd>{{ $customer->reseller->name ?? 'Direct' }}</dd></div>
-            </dl>
-        </div>
-
-        <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
-            <h2 class="font-semibold text-gray-900 dark:text-white mb-3">Contact</h2>
-            <dl class="space-y-2.5 text-sm">
-                <div class="flex justify-between"><dt class="text-gray-500">Primary</dt><dd><a href="tel:{{ $customer->phone_primary }}" class="text-sky-600 hover:underline">{{ $customer->phone_primary }}</a></dd></div>
-                @if($customer->phone_secondary)<div class="flex justify-between"><dt class="text-gray-500">Secondary</dt><dd>{{ $customer->phone_secondary }}</dd></div>@endif
-                @if($customer->email)<div class="flex justify-between"><dt class="text-gray-500">Email</dt><dd class="text-xs">{{ $customer->email }}</dd></div>@endif
-                @if($customer->address)<div class="text-xs text-gray-500 pt-1">{{ $customer->address }}</div>@endif
-            </dl>
-        </div>
-    </div>
-</div>
-
-{{-- Renew Modal --}}
 <div id="renewModal" class="modal hidden fixed inset-0 z-50 flex items-center justify-center p-4">
     <div class="absolute inset-0 bg-black/50" onclick="closeModal('renewModal')"></div>
     <div class="relative bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 max-w-md w-full p-6">
@@ -332,6 +222,12 @@
 <script>
 function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
 function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+function openHistory(name) {
+    const history = document.getElementById('client-history');
+    history.open = true;
+    document.getElementById('history-' + name).click();
+    history.scrollIntoView({behavior:'smooth'});
+}
 function showTab(name, btn) {
     document.querySelectorAll('.tabpane').forEach(p => p.classList.add('hidden'));
     document.getElementById('tab-' + name).classList.remove('hidden');
