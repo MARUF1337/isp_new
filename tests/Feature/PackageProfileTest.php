@@ -338,12 +338,35 @@ class PackageProfileTest extends TestCase
         ]))->assertOk()->assertSee('Bulk client');
         $this->get(route('admin.customers.index', ['onu'=>0]))->assertOk()->assertDontSee('Bulk client');
 
+        $this->get(route('admin.customers.index'))->assertSeeInOrder([
+            'More Actions', 'Suspend/Restore', 'Bulk Extend', 'Change Owner', 'Change Zone',
+            'Change Billing Type', 'Change Billing Category', 'Change Server', 'Change Plan',
+            'Adv Renew', 'Change Date', 'BTRC Report', 'BTRC Report New', 'Export',
+            'Activate Client', 'Left Client', 'Delete Client',
+        ]);
+        $bulk = route('admin.customers.bulk');
+        $selection = ['ids'=>[$client->id]];
+        $this->post($bulk, $selection + ['action'=>'delete'])->assertSessionHas('error');
+        $this->assertFalse($client->fresh()->trashed());
+        $expiry = $client->fresh()->expiration_date->addDays(3);
+        $this->post($bulk, $selection + [
+            'action'=>'extend', 'days'=>3, 'batch'=>(string) \Illuminate\Support\Str::uuid(),
+        ])->assertSessionHas('success');
+        $this->assertTrue($client->fresh()->expiration_date->equalTo($expiry));
+        $this->post($bulk, $selection + ['action'=>'billing', 'billing_type'=>'postpaid'])->assertSessionHas('success');
+        $this->assertSame('postpaid', $client->fresh()->billing_type);
+
+        $this->get(route('admin.customers.sms', ['ids'=>[$client->id]]))->assertOk()
+            ->assertSee('Bulk client')->assertSeeInOrder(['-- Select Template --', 'Create (PPP)', 'Renew (PPP)', 'Extend (PPP)', 'Expire Alert-1', 'Expire Alert-2']);
+
         config(['services.sms'=>['url'=>'https://sms.test/send','token'=>'test']]);
         \Illuminate\Support\Facades\Http::fake(['sms.test/*'=>\Illuminate\Support\Facades\Http::response(['success'=>true])]);
         auth()->user()->forceFill(['sms_limit'=>1])->save();
         $this->post(route('admin.customers.bulk'), [
-            'action'=>'sms','ids'=>[$client->id],'batch'=>(string) \Illuminate\Support\Str::uuid(),'message'=>'Test',
+            'action'=>'sms','ids'=>[$client->id],'batch'=>(string) \Illuminate\Support\Str::uuid(),'message'=>'Hello {ClientName}',
         ])->assertSessionHas('success');
+        \Illuminate\Support\Facades\Http::assertSent(fn ($request) => $request['message'] === 'Hello Bulk client'
+            && $request['recipients'] === [$client->phone_primary]);
         $this->assertEquals(0, auth()->user()->fresh()->sms_limit);
         \Illuminate\Support\Facades\Http::assertSentCount(1);
     }

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
+use App\Models\Setting;
 use App\Models\Package;
 use App\Models\Router;
 use App\Models\Zone;
@@ -278,14 +279,46 @@ class CustomerController extends Controller
         return back()->with('success', 'Customers imported.');
     }
 
+    public function composeSms(Request $request)
+    {
+        $data = $request->validate([
+            'ids' => 'required|array|min:1|max:25',
+            'ids.*' => 'required|integer|distinct',
+        ]);
+        $customers = Customer::whereIn('id', $data['ids'])->orderBy('id')->get();
+        if ($customers->count() !== count($data['ids']) || $customers->contains('status', 'pending_activation')) {
+            return redirect()->route('admin.customers.index')->with('error', 'Refresh and select existing accounts.');
+        }
+
+        $activation = "Dear {ClientName},\nYour connection has been activated. Thanks for being with us.\nExpire: {ClientExpireDate}\n- {ISPFullName}";
+        $expiry = "Dear {ClientName},\nYour Internet validity will be expired on {ClientExpireDate}. Please renew it to stay connected.\nThanks\n{ISPFullName}";
+        $templates = [
+            'Create (PPP)' => Setting::get('sms_ppp_create_enabled_text', "Dear {ClientName},\nWelcome to {ISPNickName} Wi-Fi Your username: {ClientUsername} and password: {ClientPassword}\nExpire: {ClientExpireDate}"),
+            'Renew (PPP)' => Setting::get('sms_ppp_renew_enabled_text', $activation),
+            'Extend (PPP)' => Setting::get('sms_ppp_extend_enabled_text', $activation),
+            'Expire Alert-1' => Setting::get('sms_alert_expire1_enabled_text', $expiry),
+            'Expire Alert-2' => Setting::get('sms_alert_expire2_enabled_text', $expiry),
+        ];
+
+        return view('admin.customers.bulk-sms', compact('customers', 'templates'));
+    }
+
     public function bulkAction(Request $request)
     {
         $data = $request->validate([
-            'action' => 'required|in:renew,sms,suspend,unsuspend,disable,activate,mark_left',
+            'action' => 'required|in:renew,sms,suspend,unsuspend,disable,activate,mark_left,extend,date,owner,category,billing,zone,server,plan,delete',
+            'days' => 'required_if:action,extend|integer|min:1|max:365',
+            'expiry' => 'required_if:action,date|date_format:Y-m-d',
+            'zone_id' => 'required_if:action,zone|integer|exists:zones,id',
+            'billing_type' => 'required_if:action,billing|in:prepaid,postpaid',
+            'owner_id' => ['required_if:action,owner,category', 'string', Rule::in([
+                'direct', ...Reseller::where('is_active', true)->pluck('id')->all(),
+            ])],
+            'package_id' => ['required_if:action,server,plan', 'integer', Rule::exists('packages', 'id')->where('is_active', true)],
             'ids' => 'required|array|min:1|max:25',
             'ids.*' => 'integer|distinct|exists:customers,id',
             'message' => 'required_if:action,sms|nullable|string|max:500',
-            'batch' => 'required_if:action,renew,sms|uuid',
+            'batch' => 'required_if:action,renew,sms,extend|uuid',
         ]);
 
         $customers = Customer::whereIn('id', $data['ids'])->orderBy('id')->get();
@@ -293,7 +326,20 @@ class CustomerController extends Controller
             return back()->with('error', 'Selection changed. Refresh and select active or existing accounts.');
         }
 
-        if (in_array($data['action'], ['renew', 'sms'], true)) {
+        if ($data['action'] === 'delete' && $customers->contains(fn ($account) => $account->status !== 'left')) {
+            return back()->with('error', 'Mark clients Left before deleting them.');
+        }
+        if ($data['action'] === 'extend' && $customers->contains(fn ($account) => ! $account->expiration_date)) {
+            return back()->with('error', 'Every selected client must have an expiration date.');
+        }
+        if (in_array($data['action'], ['plan', 'server'], true)) {
+            $plan = Package::with('routerProfile')->findOrFail($data['package_id']);
+            if (! $plan->routerProfile || ($data['action'] === 'plan' && $customers->contains(fn ($account) => $account->router_id != $plan->router_id))) {
+                return back()->with('error', 'Select a mapped plan on the current server or use Change Server.');
+            }
+        }
+
+        if (in_array($data['action'], ['renew', 'sms', 'extend'], true)) {
             $key = 'billing:'.$request->user()->id.':'.$data['batch'];
             if (! \Illuminate\Support\Facades\Cache::add($key, true, now()->addDay())) {
                 return back()->with('error', 'Batch already submitted. Refresh to check the result.');
@@ -315,6 +361,13 @@ class CustomerController extends Controller
                         }
                         $this->billing->renewCustomer($account, ['amount' => $amount, 'payment_method' => 'cash']);
                     }),
+                    'extend' => $customer->update(['expiration_date' => $customer->expiration_date->addDays($data['days'])]),
+                    'date' => $customer->update(['expiration_date' => $data['expiry']]),
+                    'zone' => $customer->update(['zone_id' => $data['zone_id'], 'sub_zone_id' => null]),
+                    'owner', 'category' => $customer->update(['reseller_id' => $data['owner_id'] === 'direct' ? null : $data['owner_id']]),
+                    'billing' => $customer->update(['billing_type' => $data['billing_type']]),
+                    'server', 'plan' => $this->changePackage($request, $customer),
+                    'delete' => $customer->delete(),
                     'suspend' => $this->suspend($customer),
                     'unsuspend' => $this->unsuspend($customer),
                     'disable' => $this->disable($customer),
@@ -339,28 +392,61 @@ class CustomerController extends Controller
         if (! $gateway['url'] || ! $gateway['token']) {
             return back()->with('error', 'Configure SMS_GATEWAY_URL and SMS_GATEWAY_TOKEN before sending SMS.');
         }
-        $phones = $customers->pluck('phone_primary')->filter()->unique()->values();
-        $user = $request->user();
-        $credits = $phones->count();
-        if (! $credits || ! $user->newQuery()->whereKey($user->id)->where('sms_limit', '>=', $credits)->decrement('sms_limit', $credits)) {
-            return back()->with('error', 'Check recipient numbers and available SMS credits.');
+        $company = Setting::get('company_name', 'Minju Online');
+        $support = Setting::get('support_no', '01812390601');
+        $groups = [];
+        $customers->load('package');
+        foreach ($customers as $customer) {
+            $phone = trim((string) $customer->phone_primary);
+            if ($phone === '') {
+                return back()->withInput()->with('error', 'Every selected account needs a mobile number.');
+            }
+            $expiry = $customer->expiration_date;
+            $message = strtr($request->input('message'), [
+                '{ClientName}' => $customer->full_name,
+                '{ClientUsername}' => $customer->pppoe_username,
+                '{ClientPassword}' => $customer->pppoe_password,
+                '{MobileNumber}' => $phone,
+                '{ClientExpireDate}' => $expiry?->format('d/m/Y'),
+                '{BillAmount}' => $customer->monthly_bill,
+                '{MonthlyBillAmount}' => $customer->monthly_bill,
+                '{PlanPrice}' => $customer->package?->monthly_price,
+                '{PlanName}' => $customer->package?->name,
+                '{RemainDays}' => $expiry ? max(0, (int) today()->diffInDays($expiry, false)) : 0,
+                '{ACNumber}' => $customer->customer_id,
+                '{ISPNickName}' => $company,
+                '{ISPFullName}' => $company,
+                '{ISPSupportNumber}' => $support,
+            ]);
+            $groups[$message][$phone] = $phone;
         }
 
-        try {
-            $response = \Illuminate\Support\Facades\Http::withToken($gateway['token'])
-                ->timeout(15)->withoutRedirecting()->post($gateway['url'], [
-                    'recipients' => $phones->all(),
-                    'message' => $request->input('message'),
-                ]);
-        } catch (\Illuminate\Http\Client\ConnectionException $exception) {
-            $user->increment('sms_limit', $credits);
-            return back()->with('error', 'Gateway unavailable. Verify delivery before retrying.');
+        $user = $request->user();
+        $credits = array_sum(array_map('count', $groups));
+        if (! $user->newQuery()->whereKey($user->id)->where('sms_limit', '>=', $credits)->decrement('sms_limit', $credits)) {
+            return back()->withInput()->with('error', 'Check available SMS credits.');
         }
-        if (! $response->successful() || $response->json('success') !== true) {
-            $user->increment('sms_limit', $credits);
-            return back()->with('error', 'SMS gateway did not confirm the batch.');
+
+        $accepted = 0;
+        foreach ($groups as $message => $phones) {
+            try {
+                $response = \Illuminate\Support\Facades\Http::withToken($gateway['token'])
+                    ->timeout(15)->withoutRedirecting()->post($gateway['url'], [
+                        'recipients' => array_values($phones),
+                        'message' => (string) $message,
+                    ]);
+                $confirmed = $response->successful() && $response->json('success') === true;
+            } catch (\Illuminate\Http\Client\ConnectionException $exception) {
+                $confirmed = false;
+            }
+            if (! $confirmed) {
+                $user->increment('sms_limit', $credits - $accepted);
+                return redirect()->route('admin.customers.index')->with('error', "Gateway confirmed $accepted of $credits SMS. Verify delivery before retrying.");
+            }
+            $accepted += count($phones);
         }
-        return back()->with('success', "Gateway accepted $credits SMS.");
+
+        return redirect()->route('admin.customers.index')->with('success', "Gateway accepted $credits SMS.");
     }
 
     protected function validated(Request $request, ?int $ignoreId = null): array

@@ -184,7 +184,7 @@ class BillingEngine
                 'paid_amount' => 0,
                 'due_amount' => $total,
                 'status' => 'unpaid',
-                'billing_type' => Setting::get('billing.type', 'prepaid'),
+                'billing_type' => $customer->billing_type ?? Setting::get('billing.type', 'prepaid'),
                 'due_date' => $customer->expiration_date ?? $end->toDateString(),
                 'created_by' => auth()->id(),
             ]);

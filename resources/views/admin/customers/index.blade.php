@@ -63,7 +63,7 @@
 @media(max-width:375px){.account-fields{grid-template-columns:1fr}}
 </style>
 @endpush
-<section class="mb-4 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4" x-data="{ filters:false, sms:false, count:0 }" @selection.window="count=$event.detail">
+<section class="mb-4 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4" x-data="{ filters:false, count:0 }" @selection.window="count=$event.detail">
     @include('admin.customers._renew-dialog')
     <form id="bulkRenew" method="post" action="{{ route($pending ? 'admin.customers.renew-pending' : 'admin.customers.bulk') }}">
         @csrf
@@ -72,24 +72,14 @@
             <button type="button" @click="filters=!filters" aria-controls="account-filters" :aria-expanded="filters" class="text-emerald-600"><i data-lucide="filter" class="w-4 h-4"></i> Filter</button>
             <button type="button" value="renew" id="openRenew" class="text-amber-600"><i data-lucide="check-check" class="w-4 h-4"></i> Bulk Renew</button>
             @unless($pending)
-                <button type="button" @click="sms=!sms" class="sms-toggle text-sky-600"><i data-lucide="message-square" class="w-4 h-4"></i> Bulk SMS</button>
-                <details class="relative" @click.outside="$el.open=false">
-                    <summary class="text-emerald-600">More <i data-lucide="chevron-down" class="w-4 h-4"></i></summary>
-                    <div class="absolute z-20 p-2 rounded-lg bg-white dark:bg-gray-800 shadow-lg grid gap-2 w-48">
-                        @foreach(['suspend'=>'Suspend','unsuspend'=>'Unsuspend','disable'=>'Disable','mark_left'=>'Mark left'] as $action=>$label)
-                            <button name="action" value="{{ $action }}" :disabled="!count">{{ $label }}</button>
-                        @endforeach
-                    </div>
-                </details>
+                <button type="button" id="openSms" data-url="{{ route('admin.customers.sms') }}" class="sms-toggle text-sky-600"><i data-lucide="message-square" class="w-4 h-4"></i> Bulk SMS</button>
+                <button type="button" class="text-emerald-600" @click="document.getElementById('moreActions').showModal()">More <i data-lucide="chevron-down" class="w-4 h-4"></i></button>
             @endunless
             <span x-cloak x-show="count" class="text-xs" x-text="count+' selected'"></span>
         </div>
+
         @unless($pending)
-        <div x-show="sms" style="display:none" class="mt-3">
-            <textarea name="message" maxlength="500" :disabled="!sms" class="w-full rounded-lg dark:bg-gray-900" placeholder="Message to selected customers"></textarea>
-            <button name="action" value="sms" :disabled="!count" class="rounded-lg px-4 py-2 text-white bg-sky-600">Send SMS</button>
-            <small>One credit per unique mobile number. Available: {{ auth()->user()->sms_limit ?? 0 }}</small>
-        </div>
+            @include('admin.customers._more-actions')
         @endunless
     </form>
     <form method="get" action="{{ route('admin.customers.index') }}" class="mt-4">
@@ -196,6 +186,14 @@
 
 @push('scripts')
 <script>
+document.getElementById('openSms')?.addEventListener('click', event => {
+    const selected = rowsToRenew.filter(row => row.checked);
+    if (!selected.length) return alert('Must select more than 1');
+    if (selected.length > 25) return alert('Select up to 25 accounts.');
+    const url = new URL(event.currentTarget.dataset.url);
+    selected.forEach(row => url.searchParams.append('ids[]', row.value));
+    window.location.assign(url);
+});
 const rowsToRenew = [...document.querySelectorAll('input[form="bulkRenew"]')];
 const selectPage = document.getElementById('selectPage');
 function updateSelection() {
@@ -211,8 +209,9 @@ selectPage?.addEventListener('change', () => {
 rowsToRenew.forEach(row => row.addEventListener('change', updateSelection));
 document.getElementById('bulkRenew').addEventListener('submit', event => {
     const selected = rowsToRenew.filter(row => row.checked);
+    if (!selected.length) { event.preventDefault(); alert('Must select more than 1'); return; }
     const prompt = event.submitter?.textContent.trim() + ' for ' + selected.length + ' accounts?';
-    if (!selected.length || !event.submitter?.value || !confirm(prompt)) event.preventDefault();
+    if (!event.submitter?.value || !confirm(prompt)) event.preventDefault();
 });
 
 const renewal = document.getElementById('renewal');

@@ -38,6 +38,7 @@ class Customer extends Model
         'registration_date',
         'activation_date',
         'expiration_date',
+        'billing_type',
         'billing_date',
         'monthly_bill',
         'installation_charge',
