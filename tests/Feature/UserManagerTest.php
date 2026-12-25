@@ -13,6 +13,29 @@ class UserManagerTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_header_only_shows_the_signed_in_users_unread_notifications(): void
+    {
+        Setting::set('app.installed', true);
+        $admin = User::factory()->create();
+        $admin->assignRole(Role::findOrCreate('admin', 'web'));
+        $this->actingAs($admin);
+        \Illuminate\Support\Facades\Schema::drop('broadcast_notifications');
+
+        foreach ([$admin->getMorphClass() => 'Admin message', \App\Models\Customer::class => 'Customer message'] as $type => $title) {
+            \Illuminate\Support\Facades\DB::table('notifications')->insert([
+                'notifiable_type' => $type,
+                'notifiable_id' => $admin->id,
+                'type' => 'test',
+                'data' => json_encode(['title' => $title]),
+                'created_at' => now(),
+            ]);
+        }
+
+        $this->get(route('admin.users.index'))->assertOk()->assertSee('Admin message')->assertDontSee('Customer message');
+        \Illuminate\Support\Facades\Schema::drop('notifications');
+        $this->get(route('admin.users.index'))->assertOk()->assertDontSee('Admin message');
+    }
+
     public function test_existing_account_can_log_in_when_soft_delete_column_is_missing(): void
     {
         $user = User::factory()->create();
