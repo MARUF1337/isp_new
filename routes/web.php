@@ -99,6 +99,8 @@ Route::middleware(['auth', 'installed', \App\Http\Middleware\OperatorSession::cl
     Route::post('packages/{package}/toggle', [PackageController::class, 'toggle'])->name('packages.toggle');
 
     // Customers
+    Route::post('bulk-renew/preview', [\App\Http\Controllers\Admin\BulkRenewController::class, 'preview'])->name('customers.renew-preview');
+    Route::post('bulk-renew/confirm', [\App\Http\Controllers\Admin\BulkRenewController::class, 'confirm'])->name('customers.renew-confirm');
     Route::post('pending-accounts/renew', [CustomerController::class, 'renewPending'])->name('customers.renew-pending');
     Route::resource('customers', CustomerController::class);
     Route::post('customers/{customer}/activate', [CustomerController::class, 'activate'])->name('customers.activate');

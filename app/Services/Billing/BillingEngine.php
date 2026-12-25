@@ -21,9 +21,9 @@ class BillingEngine
      * Renew a customer: record payment, extend expiry, re-enable on router.
      * Extend basis: from current expiry (if still valid) or from payment date (if expired).
      */
-    public function renewCustomer(Customer $customer, array $data, bool $initialMonth = false): array
+    public function renewCustomer(Customer $customer, array $data, bool $initialMonth = false, ?string $targetExpiry = null): array
     {
-        return DB::transaction(function () use ($customer, $data, $initialMonth) {
+        return DB::transaction(function () use ($customer, $data, $initialMonth, $targetExpiry) {
             $package = $customer->package;
 
             $amount = (float) ($data['amount'] ?? $package->monthly_price);
@@ -53,7 +53,7 @@ class BillingEngine
             $basis = $customer->expiration_date && $customer->expiration_date->toDateString() > $today->toDateString()
                 ? $customer->expiration_date
                 : $today;
-            $newExpiry = $initialMonth ? $today->copy()->addMonthNoOverflow()->toDateString() : $package->expiryFrom($basis)->toDateString();
+            $newExpiry = $targetExpiry ?? ($initialMonth ? $today->copy()->addMonthNoOverflow()->toDateString() : $package->expiryFrom($basis)->toDateString());
 
             // Advance handling: overpayment goes to advance balance
             $advance = 0;

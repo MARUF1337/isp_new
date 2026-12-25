@@ -4,23 +4,6 @@
 @section('content')
 @include('admin.partials._page-header', ['title' => $pending ? 'Pending Accounts' : 'All Accounts', 'subtitle' => 'PPPoE & Hotspot subscribers', 'createRoute' => 'admin.customers.create', 'createLabel' => 'Add Customer'])
 
-{{-- Tabs --}}
-<div class="flex gap-1 overflow-x-auto pb-1 mb-4">
-    @php
-        $tabs = [
-            '' => ['All', $counts['all'] ?? null],
-            'active' => ['Active', null], 'online' => ['Online', null], 'expired' => ['Expired', null],
-            'suspended' => ['Suspended', null], 'left' => ['Left', null], 'due' => ['Due', null], 'upcoming' => ['Expiring Soon', null],
-        ];
-    @endphp
-    @foreach($tabs as $key => $meta)
-        <a href="{{ route('admin.customers.index', array_merge(request()->except('status'), ['tab' => $key ?: null, 'page' => null])) }}"
-           class="px-3.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap {{ (request('tab') ?? '') === $key ? 'bg-sky-600 text-white' : 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700' }}">
-            {{ $meta[0] }}
-        </a>
-    @endforeach
-</div>
-
 @php
     $yesNo = [1 => 'Yes', 0 => 'No'];
     $statuses = ['active','online','offline','expired','suspended','disabled','left','pending_activation'];
@@ -81,12 +64,13 @@
 </style>
 @endpush
 <section class="mb-4 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4" x-data="{ filters:false, sms:false, count:0 }" @selection.window="count=$event.detail">
+    @include('admin.customers._renew-dialog')
     <form id="bulkRenew" method="post" action="{{ route($pending ? 'admin.customers.renew-pending' : 'admin.customers.bulk') }}">
         @csrf
         <input type="hidden" name="batch" value="{{ Str::uuid() }}">
         <div class="account-tools flex flex-wrap items-center gap-2">
             <button type="button" @click="filters=!filters" aria-controls="account-filters" :aria-expanded="filters" class="text-emerald-600"><i data-lucide="filter" class="w-4 h-4"></i> Filter</button>
-            <button name="action" value="renew" :disabled="!count" class="text-amber-600"><i data-lucide="check-check" class="w-4 h-4"></i> Bulk Renew</button>
+            <button type="button" value="renew" id="openRenew" class="text-amber-600"><i data-lucide="check-check" class="w-4 h-4"></i> Bulk Renew</button>
             @unless($pending)
                 <button type="button" @click="sms=!sms" class="sms-toggle text-sky-600"><i data-lucide="message-square" class="w-4 h-4"></i> Bulk SMS</button>
                 <details class="relative" @click.outside="$el.open=false">
@@ -156,7 +140,7 @@
                 <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
                     @foreach($customers as $customer)
                         <tr class="hover:bg-gray-50 dark:hover:bg-gray-700/30">
-                            <td><input form="bulkRenew" type="checkbox" name="ids[]" value="{{ $customer->id }}" data-bill="{{ (float)$customer->monthly_bill ?: $customer->package?->monthly_price }}" aria-label="Select {{ $customer->full_name }}"></td>
+                            <td><input form="bulkRenew" type="checkbox" name="ids[]" value="{{ $customer->id }}" data-expiry="{{ $customer->expiration_date?->toDateString() }}" aria-label="Select {{ $customer->full_name }}"></td>
                             <td class="px-4 py-3">
                                 <a href="{{ route('admin.customers.show', $customer) }}" class="font-medium text-gray-900 dark:text-white hover:text-sky-600">{{ $customer->full_name }}</a>
                                 <p class="text-xs text-gray-500">{{ $customer->customer_id }}</p>
@@ -227,12 +211,27 @@ selectPage?.addEventListener('change', () => {
 rowsToRenew.forEach(row => row.addEventListener('change', updateSelection));
 document.getElementById('bulkRenew').addEventListener('submit', event => {
     const selected = rowsToRenew.filter(row => row.checked);
-    const total = selected.reduce((sum, row) => sum + Number(row.dataset.bill), 0);
-    const action = event.submitter?.value;
-    const prompt = action === 'renew'
-        ? 'Renew ' + selected.length + ' accounts and record ৳' + total.toFixed(2) + ' in cash payments?'
-        : event.submitter?.textContent.trim() + ' for ' + selected.length + ' accounts?';
-    if (!selected.length || !action || !confirm(prompt)) event.preventDefault();
+    const prompt = event.submitter?.textContent.trim() + ' for ' + selected.length + ' accounts?';
+    if (!selected.length || !event.submitter?.value || !confirm(prompt)) event.preventDefault();
+});
+
+const renewal = document.getElementById('renewal');
+document.getElementById('openRenew').addEventListener('click', () => {
+    const selected = rowsToRenew.filter(row => row.checked);
+    if (!selected.length || selected.length >= 500) {
+        alert('Select at least 1 and fewer than 500 accounts.');
+        return;
+    }
+    const starts = selected.map(row => row.dataset.expiry > renewal.dataset.today ? row.dataset.expiry : renewal.dataset.today);
+    renewal.querySelector('.renew-ids').replaceChildren(...selected.map(row => {
+        const input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = 'ids[]';
+        input.value = row.value;
+        return input;
+    }));
+    renewal.dispatchEvent(new CustomEvent('prepare', {detail: [...new Set(starts)].sort()}));
+    renewal.showModal();
 });
 </script>
 @endpush

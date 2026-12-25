@@ -278,6 +278,39 @@ class PackageProfileTest extends TestCase
         $this->assertDatabaseHas('packages', ['id' => $plan->id, 'validity_unit' => 'months', 'validity' => 1]);
     }
 
+    public function test_custom_bulk_renewal_preview_and_confirmation(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-26 12:00'));
+        $router = $this->offlineRouter();
+        $plan = Package::create([
+            'router_profile_id'=>RouterProfile::create(['router_id'=>$router->id,'name'=>'Monthly','type'=>'pppoe'])->id,
+            'name'=>'Monthly','router_id'=>$router->id,'connection_type'=>'pppoe',
+            'download_speed'=>1000,'upload_speed'=>1000,'monthly_price'=>500,
+            'validity'=>1,'validity_unit'=>'months',
+        ]);
+        $client = Customer::create([
+            'customer_id'=>'C-8','full_name'=>'Renew client','phone_primary'=>'01700000001',
+            'package_id'=>$plan->id,'router_id'=>$router->id,'connection_type'=>'pppoe',
+            'registration_date'=>today(),'expiration_date'=>'2026-06-10','status'=>'expired',
+        ]);
+        $this->mock(ProvisioningService::class)->shouldReceive('enableCustomer')->once()->andReturn(['ok'=>true]);
+        $url = route('admin.customers.renew-preview');
+        $data = ['ids'=>[$client->id], 'pending'=>0];
+        $this->post($url, ['pending'=>0,'days'=>1])->assertSessionHasErrors('ids');
+        $this->post($url, $data + ['until'=>'2026-12-26'])->assertSessionHasErrors('until');
+        $this->post($url, $data + ['days'=>1])->assertOk()->assertSee('16.13')->assertSee('2026-12-27');
+        $preview = $this->post($url, $data + ['until'=>'2026-12-27'])->assertOk()->assertSee('16.13');
+        $this->assertDatabaseCount('payments', 0);
+        $confirm = route('admin.customers.renew-confirm');
+        $batch = ['batch'=>$preview->viewData('batch'), 'amount'=>999];
+        $this->post($confirm, $batch)->assertSessionHas('success');
+        $this->post($confirm, $batch)->assertSessionHas('error');
+        $this->assertDatabaseCount('payments', 1);
+        $this->assertDatabaseHas('payments', ['amount'=>16.13]);
+        $this->assertSame('2026-12-27', $client->fresh()->expiration_date->toDateString());
+        $this->post($url, $data + ['days'=>1])->assertOk()->assertSee('2026-12-28');
+    }
+
     public function test_bulk_renewal_filters_and_sms_credits(): void
     {
         $router = $this->offlineRouter();
