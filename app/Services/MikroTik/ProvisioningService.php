@@ -67,12 +67,12 @@ class ProvisioningService
                 '=comment=MINJU:' . $customer->customer_id,
             ]);
 
-            $ok = $created !== null && !isset($created[0]['!trap']);
+            $ok = $created !== null && ! RouterOsApi::isTrap($created);
             $api->disconnect();
 
             return $ok
                 ? ['ok' => true, 'message' => 'PPP secret created with existing profile.']
-                : ['ok' => false, 'message' => $created[0]['message'] ?? 'Failed to create PPP secret.'];
+                : ['ok' => false, 'message' => RouterOsApi::trapMessage($created) ?: 'Failed to create PPP secret.'];
         }
 
         // Hotspot user
@@ -100,12 +100,12 @@ class ProvisioningService
             '=comment=MINJU:' . $customer->customer_id,
         ]);
 
-        $ok = $created !== null && !isset($created[0]['!trap']);
+        $ok = $created !== null && ! RouterOsApi::isTrap($created);
         $api->disconnect();
 
         return $ok
             ? ['ok' => true, 'message' => 'Hotspot user created with existing profile.']
-            : ['ok' => false, 'message' => $created[0]['message'] ?? 'Failed to create hotspot user.'];
+            : ['ok' => false, 'message' => RouterOsApi::trapMessage($created) ?: 'Failed to create hotspot user.'];
     }
 
     /** Disable (expiration/suspension) — managed secrets only. */
@@ -160,8 +160,8 @@ class ProvisioningService
             $res = $api->command($path . '/set', ['=.id=' . $row['.id'], $set]);
             $api->disconnect();
 
-            return ($res === null || isset($res[0]['!trap']))
-                ? ['ok' => false, 'message' => $res[0]['message'] ?? 'MikroTik rejected the change.']
+            return ($res === null || RouterOsApi::isTrap($res))
+                ? ['ok' => false, 'message' => RouterOsApi::trapMessage($res) ?: 'MikroTik rejected the change.']
                 : ['ok' => true, 'message' => $disable ? 'Account disabled on router.' : 'Account enabled on router.'];
         } catch (MikroTikException $e) {
             return ['ok' => false, 'queued' => true, 'message' => $e->getMessage()];

@@ -12,6 +12,7 @@ use App\Services\MikroTik\ProvisioningService;
 use App\Services\MikroTik\RouterManager;
 use App\Services\MikroTik\RouterOsApi;
 use App\Services\MikroTik\SyncService;
+use App\Support\RouterSchema;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Validation\Rule;
@@ -25,6 +26,9 @@ class RouterController extends Controller
 
     public function index()
     {
+        // Make sure the server form columns exist before the list/queries touch them.
+        RouterSchema::ensureServerColumns();
+
         return view('admin.routers.index', [
             'routers' => Router::withCount(['customers', 'packages'])->orderBy('name')->get(),
         ]);
@@ -39,19 +43,27 @@ class RouterController extends Controller
 
     public function store(Request $request)
     {
+        $schema = RouterSchema::ensureServerColumns();
+        if (! $schema['ok']) {
+            return back()->withInput()->withErrors([
+                'schema' => 'Database is not ready: '.$schema['error'].' (run: php artisan migrate)',
+            ]);
+        }
+
         $data = $this->validated($request);
-        
-        // Handle optional fields explicitly
-        $data['dns_name'] = $data['dns_name'] ?? null;
-        $data['winbox_port'] = $data['winbox_port'] ?? null;
-        $data['web_port'] = $data['web_port'] ?? null;
-        
+
+        $data['dns_name'] = ! empty($data['dns_name']) ? $data['dns_name'] : null;
+        $data['winbox_port'] = ! empty($data['winbox_port']) ? (int) $data['winbox_port'] : null;
+        $data['web_port'] = ! empty($data['web_port']) ? (int) $data['web_port'] : null;
+        $data['zone_id'] = ! empty($data['zone_id']) ? (int) $data['zone_id'] : null;
+
         $data['password_encrypted'] = Crypt::encryptString($data['password']);
         unset($data['password']);
 
-        Router::create($data);
+        $router = Router::create(RouterSchema::onlyExistingColumns($data));
 
-        return redirect()->route('admin.routers.index')->with('success', 'Router added. Use "Test Connection" to verify API access.');
+        return redirect()->route('admin.routers.index')
+            ->with('success', "Server \"{$router->name}\" added. Use \"Test Connection\" to verify API access.");
     }
 
     public function show(Router $router)
@@ -72,14 +84,26 @@ class RouterController extends Controller
 
     public function update(Request $request, Router $router)
     {
+        $schema = RouterSchema::ensureServerColumns();
+        if (! $schema['ok']) {
+            return back()->withInput()->withErrors([
+                'schema' => 'Database is not ready: '.$schema['error'].' (run: php artisan migrate)',
+            ]);
+        }
+
         $data = $this->validated($request, $router->id);
+
+        $data['dns_name'] = ! empty($data['dns_name']) ? $data['dns_name'] : null;
+        $data['winbox_port'] = ! empty($data['winbox_port']) ? (int) $data['winbox_port'] : null;
+        $data['web_port'] = ! empty($data['web_port']) ? (int) $data['web_port'] : null;
+        $data['zone_id'] = ! empty($data['zone_id']) ? (int) $data['zone_id'] : null;
 
         if ($request->filled('password')) {
             $data['password_encrypted'] = Crypt::encryptString($request->input('password'));
         }
         unset($data['password']);
 
-        $router->update($data);
+        $router->update(RouterSchema::onlyExistingColumns($data));
 
         return redirect()->route('admin.routers.index')->with('success', 'Router updated.');
     }
@@ -310,12 +334,12 @@ class RouterController extends Controller
             $res = $api->command('/ip/dns/cache/flush');
             $api->disconnect();
 
-            $failed = is_array($res) && isset($res[0]['!trap']);
+            $failed = RouterOsApi::isTrap($res);
 
             return response()->json([
                 'ok' => ! $failed,
                 'message' => $failed
-                    ? ($res[0]['message'] ?? 'DNS flush failed.')
+                    ? (RouterOsApi::trapMessage($res) ?: 'DNS flush failed.')
                     : 'DNS cache flushed successfully on ' . $router->name . '.',
             ]);
         } catch (MikroTikException $e) {
@@ -393,8 +417,8 @@ class RouterController extends Controller
             ]);
             $api->disconnect();
 
-            if (is_array($res) && isset($res[0]['!trap'])) {
-                return response()->json(['ok' => false, 'message' => $res[0]['message'] ?? 'Password change failed.'], 422);
+            if (RouterOsApi::isTrap($res)) {
+                return response()->json(['ok' => false, 'message' => RouterOsApi::trapMessage($res) ?: 'Password change failed.'], 422);
             }
 
             $router->update(['password_encrypted' => Crypt::encryptString($data['new_password'])]);
@@ -447,9 +471,9 @@ class RouterController extends Controller
                     '=comment=MINJU:' . $customer->customer_id,
                 ]);
 
-                if (is_array($res) && isset($res[0]['!trap'])) {
+                if (RouterOsApi::isTrap($res)) {
                     $failed++;
-                    $details[] = ['customer' => $customer->customer_id, 'error' => $res[0]['message'] ?? 'ARP add failed'];
+                    $details[] = ['customer' => $customer->customer_id, 'error' => RouterOsApi::trapMessage($res) ?: 'ARP add failed'];
                 } else {
                     $bound++;
                 }

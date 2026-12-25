@@ -104,6 +104,9 @@ class RouterOsApi
     /**
      * Login. RouterOS 6.43+ and 7.x use plain =name/=password.
      * Falls back to legacy challenge-response (pre 6.43) when needed.
+     *
+     * Note: read() stores the sentence marker under the '!type' key
+     * (e.g. ['!type' => '!done']), so every marker check must use '!type'.
      */
     protected function login(string $username, string $password): bool
     {
@@ -120,24 +123,32 @@ class RouterOsApi
             return false;
         }
 
-        foreach ((array) $response as $word) {
-            if (is_array($word) && isset($word['!trap'])) {
+        $challenge = null;
+
+        foreach ($response as $word) {
+            if (! is_array($word)) {
+                continue;
+            }
+
+            $type = $word['!type'] ?? '';
+
+            if ($type === '!trap' || $type === '!fatal') {
                 $this->error = 'Authentication failed: ' . ($word['message'] ?? 'invalid username or password');
                 return false;
             }
-            if (is_array($word) && isset($word['!done'])) {
+
+            if ($type === '!done') {
+                // Pre-6.43 routers answer the plain login with a challenge in =ret=
+                if (! empty($word['ret'])) {
+                    $challenge = $word['ret'];
+                    break;
+                }
+
                 return true;
             }
         }
 
         // Legacy challenge login (RouterOS < 6.43)
-        $challenge = null;
-        foreach ((array) $response as $word) {
-            if (is_array($word) && isset($word['ret'])) {
-                $challenge = $word['ret'];
-            }
-        }
-
         if ($challenge !== null) {
             $hash = md5(chr(0) . $password . pack('H*', $challenge));
             $this->write('/login', false);
@@ -147,18 +158,56 @@ class RouterOsApi
 
             $response = $this->read();
             foreach ((array) $response as $word) {
-                if (is_array($word) && isset($word['!trap'])) {
+                if (! is_array($word)) {
+                    continue;
+                }
+
+                $type = $word['!type'] ?? '';
+
+                if ($type === '!trap' || $type === '!fatal') {
                     $this->error = 'Authentication failed: ' . ($word['message'] ?? 'invalid credentials');
                     return false;
                 }
-                if (is_array($word) && isset($word['!done'])) {
+
+                if ($type === '!done') {
                     return true;
                 }
             }
         }
 
-        $this->error = 'Login failed: unexpected router response (check API service & permissions).';
+        $this->error = 'Login failed: unexpected router response. Verify this port runs the RouterOS "api" service '
+            .'(not winbox/www), and that the API user exists with the "api" policy.';
         return false;
+    }
+
+    /**
+     * True when a decoded reply contains a !trap / !fatal sentence.
+     */
+    public static function isTrap(?array $rows): bool
+    {
+        foreach ((array) $rows as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+            $type = $row['!type'] ?? '';
+            if ($type === '!trap' || $type === '!fatal') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** Trap/fatal message of a failed reply, when present. */
+    public static function trapMessage(?array $rows): string
+    {
+        foreach ((array) $rows as $row) {
+            if (is_array($row) && in_array($row['!type'] ?? '', ['!trap', '!fatal'], true)) {
+                return (string) ($row['message'] ?? 'Router rejected the command.');
+            }
+        }
+
+        return '';
     }
 
     /**
@@ -262,12 +311,15 @@ class RouterOsApi
             }
 
             if (str_starts_with($word, '!')) {
-                // type marker: !done, !re, !trap
+                // type marker: !done, !re, !trap, !fatal
                 $current['!type'] = $word;
-                if ($word === '!trap' || $word === '!done') {
-                    // keep reading following key=value words until empty sentence
-                    continue;
-                }
+                // keep reading following key=value words until empty sentence
+                continue;
+            }
+
+            if (in_array(strtolower($word), ['done', 're', 'trap', 'fatal', 'begin', 'data'], true)) {
+                // Very old RouterOS replies omit the leading '!'
+                $current['!type'] = '!' . strtolower($word);
                 continue;
             }
 
