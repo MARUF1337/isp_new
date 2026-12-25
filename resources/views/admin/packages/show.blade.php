@@ -20,7 +20,7 @@
 <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
     @include('admin.partials._stat-card', ['label' => 'Monthly Price', 'value' => '৳' . number_format($package->monthly_price, 0), 'icon' => 'banknote', 'color' => 'green'])
     @include('admin.partials._stat-card', ['label' => 'Speed', 'value' => number_format($package->download_speed / 1000, 0) . 'M / ' . number_format($package->upload_speed / 1000, 0) . 'M', 'icon' => 'gauge', 'color' => 'blue'])
-    @include('admin.partials._stat-card', ['label' => 'Validity', 'value' => $package->validity . ' ' . $package->validity_unit, 'icon' => 'calendar', 'color' => 'amber'])
+    @include('admin.partials._stat-card', ['label' => 'Validity', 'value' => $package->validity_display, 'icon' => 'calendar', 'color' => 'amber'])
     @include('admin.partials._stat-card', ['label' => 'Customers', 'value' => $package->customers_count, 'icon' => 'users', 'color' => 'violet'])
 </div>
 

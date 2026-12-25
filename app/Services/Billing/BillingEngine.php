@@ -8,6 +8,7 @@ use App\Models\Payment;
 use App\Models\Setting;
 use App\Models\Transaction;
 use App\Services\MikroTik\ProvisioningService;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class BillingEngine
@@ -48,12 +49,11 @@ class BillingEngine
             ]);
 
             // Extend expiry: from current expiry if in future, else from today
-            $basis = $customer->expiration_date && $customer->expiration_date->isFuture()
+            $today = $package->calendarNow();
+            $basis = $customer->expiration_date && $customer->expiration_date->toDateString() > $today->toDateString()
                 ? $customer->expiration_date
-                : now();
-
-            $unit = $package->validity_unit === 'months' ? 'addMonths' : 'addDays';
-            $newExpiry = $basis->$unit($package->validity)->toDateString();
+                : $today;
+            $newExpiry = $package->expiryFrom($basis)->toDateString();
 
             // Advance handling: overpayment goes to advance balance
             $advance = 0;
@@ -86,7 +86,7 @@ class BillingEngine
             $provision = $this->mikrotik->enableCustomer($customer->fresh());
 
             // If expired date passed, activation date may be null
-            if (!$customer->activation_date) {
+            if (! $customer->activation_date) {
                 $customer->update(['activation_date' => now()->toDateString()]);
             }
 
@@ -140,13 +140,13 @@ class BillingEngine
     }
 
     /** Generate invoice (manual). Auto generation happens via scheduler. */
-    public function generateInvoice(Customer $customer, string $periodStart = null, string $periodEnd = null): Invoice
+    public function generateInvoice(Customer $customer, ?string $periodStart = null, ?string $periodEnd = null): Invoice
     {
         return DB::transaction(function () use ($customer, $periodStart, $periodEnd) {
             $package = $customer->package;
 
-            $start = $periodStart ? \Carbon\Carbon::parse($periodStart) : now()->startOfMonth();
-            $end = $periodEnd ? \Carbon\Carbon::parse($periodEnd) : now()->endOfMonth();
+            $start = $periodStart ? Carbon::parse($periodStart) : now()->startOfMonth();
+            $end = $periodEnd ? Carbon::parse($periodEnd) : now()->endOfMonth();
 
             $base = (float) $package->monthly_price;
             $discount = round($base * ((float) $package->discount_percentage / 100), 2)
@@ -203,11 +203,12 @@ class BillingEngine
 
     protected function resellerCommission(Customer $customer, float $amount): float
     {
-        if (!$customer->reseller_id) {
+        if (! $customer->reseller_id) {
             return 0;
         }
 
         $rate = (float) $customer->reseller->commission_percentage;
+
         return round($amount * $rate / 100, 2);
     }
 

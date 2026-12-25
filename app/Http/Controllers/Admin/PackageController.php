@@ -10,6 +10,7 @@ use App\Services\MikroTik\MikroTikException;
 use App\Services\MikroTik\ProvisioningService;
 use App\Support\PackageSchema;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class PackageController extends Controller
 {
@@ -17,14 +18,15 @@ class PackageController extends Controller
 
     public function index(Request $request)
     {
+        $calendar = Package::calendarNow();
         $query = Package::with(['router', 'routerProfile'])->withCount('customers');
 
         // Text search
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('connection_type', 'like', "%{$search}%")
-                  ->orWhereHas('router', fn ($r) => $r->where('name', 'like', "%{$search}%"));
+                    ->orWhere('connection_type', 'like', "%{$search}%")
+                    ->orWhereHas('router', fn ($r) => $r->where('name', 'like', "%{$search}%"));
             });
         }
 
@@ -45,7 +47,11 @@ class PackageController extends Controller
 
         // Filter: validity
         if ($validity = $request->input('validity')) {
-            $query->where('validity', $validity);
+            if ($validity === 'months') {
+                $query->where('validity_unit', 'months');
+            } else {
+                $query->where('validity_unit', 'days')->where('validity', $validity);
+            }
         }
 
         // Filter: price range
@@ -60,7 +66,10 @@ class PackageController extends Controller
         $sort = $request->input('sort', 'name');
         $dir = $request->input('dir', 'asc');
         $allowed = ['id', 'name', 'connection_type', 'download_speed', 'monthly_price', 'validity', 'volume', 'customers_count', 'privacy', 'is_active'];
-        if (in_array($sort, $allowed)) {
+        if ($sort === 'validity') {
+            $direction = $dir === 'desc' ? 'desc' : 'asc';
+            $query->orderByRaw("case when validity_unit = 'months' then validity * ? else validity end ".$direction, [$calendar->daysInMonth]);
+        } elseif (in_array($sort, $allowed)) {
             $query->orderBy($sort, $dir);
         } else {
             $query->orderBy('name', 'asc');
@@ -72,9 +81,10 @@ class PackageController extends Controller
         // Filter options
         $routers = Router::where('is_enabled', true)->orderBy('name')->get(['id', 'name']);
         $speeds = Package::distinct()->whereNotNull('download_speed')->orderBy('download_speed')->pluck('download_speed');
-        $validities = Package::distinct()->whereNotNull('validity')->orderBy('validity')->pluck('validity');
+        $validities = Package::distinct()->where('validity_unit', 'days')->orderBy('validity')->pluck('validity');
 
         return view('admin.packages.index', [
+            'calendar' => $calendar,
             'packages' => $packages,
             'routers' => $routers,
             'speeds' => $speeds,
@@ -97,6 +107,8 @@ class PackageController extends Controller
     public function create()
     {
         return view('admin.packages.create', [
+            'package' => new Package,
+            'calendar' => Package::calendarNow(),
             'routers' => Router::where('is_enabled', true)->orderBy('name')->get(),
         ]);
     }
@@ -124,23 +136,10 @@ class PackageController extends Controller
 
     public function store(Request $request)
     {
-        // Convert Mbps to Kbps and GB to volume string
-        $request->merge([
-            'download_speed' => (int) $request->input('speed_mbps', 10) * 1000,
-            'upload_speed' => (int) $request->input('speed_mbps', 10) * 1000,
-            'volume' => ($gb = $request->input('volume_gb')) && $gb > 0 ? $gb . 'GB' : 'Unlimited',
-        ]);
-
         $data = $this->validated($request);
         $data = PackageSchema::onlyExistingColumns($data);
 
         $profileName = trim((string) $request->input('profile_name', ''));
-        if ($profileName === '') {
-            return back()->withInput()->withErrors([
-                'profile_name' => 'Select a MikroTik profile, or choose "Create new profile" and type a name.',
-            ]);
-        }
-
         $router = Router::findOrFail($data['router_id']);
         $rateLimit = $this->mikrotik->rateLimitFor((object) [
             'download_speed' => $data['download_speed'],
@@ -202,20 +201,22 @@ class PackageController extends Controller
     public function edit(Package $package)
     {
         return view('admin.packages.edit', [
+            'calendar' => Package::calendarNow(),
             'package' => $package->load(['router', 'routerProfile']),
-            'routers' => Router::where('is_enabled', true)->orderBy('name')->get(),
+            'routers' => Router::where('is_enabled', true)->orWhere('id', $package->router_id)->orderBy('name')->get(),
         ]);
     }
 
     public function update(Request $request, Package $package)
     {
-        $data = $this->validated($request, $package->id);
+        $data = $this->validated($request, $package);
         $data = PackageSchema::onlyExistingColumns($data);
 
         // Optional remap to another profile (created on the router when missing).
         $profileName = trim((string) $request->input('profile_name', ''));
 
-        if ($profileName !== '' && $profileName !== ($package->routerProfile->name ?? '')) {
+        if ($profileName !== '' && ($profileName !== $package->routerProfile?->name
+            || (int) $data['router_id'] !== (int) $package->router_id || $data['connection_type'] !== $package->connection_type)) {
             $router = Router::findOrFail($data['router_id']);
             $rateLimit = $this->mikrotik->rateLimitFor((object) [
                 'download_speed' => $data['download_speed'],
@@ -269,28 +270,38 @@ class PackageController extends Controller
 
     public function toggle(Package $package)
     {
-        $package->update(['is_active' => !$package->is_active]);
+        $package->update(['is_active' => ! $package->is_active]);
 
         return back()->with('success', 'Package status updated.');
     }
 
-    protected function validated(Request $request, ?int $ignoreId = null): array
+    protected function validated(Request $request, ?Package $package = null): array
     {
-        return $request->validate([
+        $package ??= new Package;
+        if (! $package->exists && ! $request->hasAny(['speed_mbps', 'download_speed', 'upload_speed'])) {
+            $request->merge(['speed_mbps' => 10]);
+        }
+        $units = $package->hasMultiMonthTerm() ? ['days', 'months', 'existing_months'] : ['days', 'months'];
+        $mappingChanged = (int) $request->input('router_id') !== (int) $package->router_id
+            || $request->input('connection_type') !== $package->connection_type;
+        $data = $request->validate([
             'name' => 'required|string|max:255',
             'name_bn' => 'nullable|string|max:255',
-            'color' => 'nullable|string|max:7',
+            'color' => ['sometimes', 'required', Rule::in(array_keys($package->cardColors()))],
             'router_id' => 'required|exists:routers,id',
             'connection_type' => 'required|in:pppoe,hotspot',
-            'download_speed' => 'required|integer|min:1',
-            'upload_speed' => 'required|integer|min:1',
+            'profile_name' => [Rule::requiredIf(! $package->exists || $mappingChanged), 'nullable', 'string', 'max:255', 'not_in:__new__'],
+            'speed_mbps' => 'sometimes|required|numeric|decimal:0,3|min:0.001|max:4294967.295',
+            'download_speed' => 'required_without:speed_mbps|integer|min:1',
+            'upload_speed' => 'required_without:speed_mbps|integer|min:1',
             'monthly_price' => 'required|numeric|min:0',
             'otc' => 'nullable|numeric|min:0',
             'reseller_price' => 'nullable|numeric|min:0',
             'installation_charge' => 'nullable|numeric|min:0',
-            'validity' => 'required|integer|min:1',
+            'validity' => 'exclude_unless:validity_unit,days|required|integer|min:1|max:4294967295',
             'validity_hour' => 'nullable|integer|min:0|max:23',
-            'validity_unit' => 'required|in:days,months',
+            'validity_unit' => ['required', Rule::in($units)],
+            'volume_gb' => 'nullable|integer|min:0',
             'volume' => 'nullable|string|max:50',
             'privacy' => 'required|in:private,public',
             'discount_percentage' => 'nullable|numeric|min:0|max:100',
@@ -299,5 +310,28 @@ class PackageController extends Controller
             'is_active' => 'nullable|boolean',
             'show_in_portal' => 'nullable|boolean',
         ]);
+
+        if (isset($data['speed_mbps'])) {
+            $speed = (int) round($data['speed_mbps'] * 1000);
+            $data['download_speed'] = $speed;
+            $data['upload_speed'] = $speed === $package->download_speed ? $package->upload_speed : $speed;
+        }
+        if (array_key_exists('volume_gb', $data)) {
+            $gb = (int) $data['volume_gb'];
+            $data['volume'] = $package->exists && $gb === $package->getVolumeGb()
+                ? $package->volume : ($gb > 0 ? $gb.'GB' : 'Unlimited');
+        }
+        if ($data['validity_unit'] !== 'days') {
+            $data['validity'] = $data['validity_unit'] === 'existing_months' ? $package->validity : 1;
+            $data['validity_unit'] = 'months';
+        }
+        foreach (['validity_hour', 'otc'] as $optional) {
+            if (array_key_exists($optional, $data)) {
+                $data[$optional] ??= 0;
+            }
+        }
+        unset($data['speed_mbps'], $data['volume_gb'], $data['profile_name']);
+
+        return $data;
     }
 }

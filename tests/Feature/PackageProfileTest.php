@@ -2,12 +2,16 @@
 
 namespace Tests\Feature;
 
+use App\Models\Customer;
 use App\Models\Package;
 use App\Models\Router;
 use App\Models\RouterProfile;
 use App\Models\Setting;
 use App\Models\User;
+use App\Services\MikroTik\ProvisioningService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Crypt;
 use Tests\TestCase;
 
 /**
@@ -36,7 +40,7 @@ class PackageProfileTest extends TestCase
             'port' => 9,
             'protocol' => 'api',
             'username' => 'maruf',
-            'password_encrypted' => \Illuminate\Support\Facades\Crypt::encryptString('secret'),
+            'password_encrypted' => Crypt::encryptString('secret'),
             'connection_timeout' => 1,
             'is_enabled' => true,
         ]);
@@ -188,5 +192,109 @@ class PackageProfileTest extends TestCase
         ])->assertRedirect(route('admin.packages.index'));
 
         $this->assertSame($second->id, $package->fresh()->router_profile_id);
+    }
+
+    public function test_month_plan_rolls_over_in_the_isp_timezone_and_can_be_edited_as_a_day_plan(): void
+    {
+        Setting::set('app.timezone', 'Asia/Dhaka');
+        $this->travelTo(Carbon::parse('2028-01-31 17:59:59', 'UTC'));
+        $router = $this->offlineRouter();
+        $data = [
+            'name' => 'Monthly hotspot', 'router_id' => $router->id, 'profile_name' => 'Guest',
+            'connection_type' => 'hotspot', 'privacy' => 'public', 'is_active' => 0,
+            'monthly_price' => 500, 'speed_mbps' => 12.5, 'volume_gb' => 25,
+            'validity_unit' => 'months', 'color' => '#6366f1',
+        ];
+
+        $this->get(route('admin.packages.create'))->assertOk()->assertSee('January 2028 · 31 days');
+        $this->post(route('admin.packages.store'), $data)->assertSessionHasNoErrors();
+        $plan = Package::where('name', 'Monthly hotspot')->firstOrFail();
+        $this->assertSame(1, $plan->validity);
+        $this->get(route('admin.packages.index'))->assertOk()->assertSee('Monthly (31 days)');
+
+        $this->travel(1)->seconds();
+        $this->get(route('admin.packages.edit', $plan))->assertOk()
+            ->assertSee('February 2028 · 29 days')
+            ->assertSee('value="months" selected', false)
+            ->assertSee('value="hotspot" selected', false)
+            ->assertSee('value="0" selected', false)
+            ->assertSee('value="Guest"', false)
+            ->assertSee('value="25"', false)
+            ->assertDontSee('type="color"', false);
+        $this->get(route('admin.packages.index', ['validity' => 'months']))->assertOk()->assertSee('Monthly (29 days)');
+        $this->get(route('admin.packages.show', $plan))->assertOk()->assertSee('Monthly (29 days)');
+        $this->assertSame('2028-03-01', $plan->expiryFrom(Package::calendarNow())->toDateString());
+        $this->travelTo(Carbon::parse('2029-02-01', 'Asia/Dhaka'));
+        $this->get(route('admin.packages.index'))->assertOk()->assertSee('Monthly (28 days)');
+
+        $changes = ['validity_unit' => 'days', 'validity' => 12, 'speed_mbps' => 15.25, 'volume_gb' => 0,
+            'validity_hour' => 3, 'otc' => 50, 'is_active' => 1, 'color' => '#14b8a6'];
+        $this->put(route('admin.packages.update', $plan), $changes + $data)->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('packages', [
+            'id' => $plan->id, 'validity' => 12, 'validity_unit' => 'days', 'validity_hour' => 3,
+            'download_speed' => 15250, 'upload_speed' => 15250, 'volume' => 'Unlimited',
+            'otc' => 50, 'is_active' => 1, 'color' => '#14b8a6',
+        ]);
+        $this->travelTo(Carbon::parse('2029-03-01', 'Asia/Dhaka'));
+        $this->get(route('admin.packages.index', ['validity' => 12]))->assertOk()->assertSee('12 days + 3h');
+        $this->assertSame('2029-03-13', $plan->fresh()->expiryFrom(Package::calendarNow())->toDateString());
+    }
+
+    public function test_day_plans_require_a_day_count_and_new_plans_only_accept_preset_colors(): void
+    {
+        $router = $this->offlineRouter();
+        $this->post(route('admin.packages.store'), [
+            'name' => 'Guest', 'router_id' => $router->id, 'profile_name' => 'Guest', 'connection_type' => 'hotspot',
+            'privacy' => 'public', 'monthly_price' => 100, 'validity_unit' => 'days', 'color' => '#123456',
+        ])->assertSessionHasErrors(['validity', 'color']);
+        $this->assertDatabaseMissing('packages', ['name' => 'Guest']);
+    }
+
+    public function test_edit_keeps_an_existing_term_color_and_asymmetric_speed_until_changed(): void
+    {
+        $router = $this->offlineRouter();
+        $profile = RouterProfile::create(['router_id' => $router->id, 'name' => 'Legacy', 'type' => 'pppoe']);
+        $plan = Package::create([
+            'name' => 'Legacy', 'router_id' => $router->id, 'router_profile_id' => $profile->id,
+            'connection_type' => 'pppoe', 'download_speed' => 10240, 'upload_speed' => 2048,
+            'monthly_price' => 450, 'validity_unit' => 'months', 'validity' => 3, 'color' => '#123456',
+        ]);
+        $this->get(route('admin.packages.edit', $plan))->assertOk()
+            ->assertSee('Existing 3-month term')->assertSee('Current color');
+        $form = [
+            'name' => 'Renamed', 'monthly_price' => 450, 'router_id' => $router->id, 'profile_name' => 'Legacy',
+            'connection_type' => 'pppoe', 'privacy' => 'public', 'speed_mbps' => 10.24, 'color' => '#123456',
+        ];
+        $this->put(route('admin.packages.update', $plan), $form + ['validity_unit' => 'existing_months'])
+            ->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('packages', ['id' => $plan->id, 'name' => 'Renamed', 'upload_speed' => 2048,
+            'validity' => 3, 'validity_unit' => 'months', 'color' => '#123456']);
+
+        $this->put(route('admin.packages.update', $plan), $form + ['validity_unit' => 'months', 'validity' => 31])
+            ->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('packages', ['id' => $plan->id, 'validity_unit' => 'months', 'validity' => 1]);
+    }
+
+    public function test_renewal_uses_the_calendar_month_in_which_the_new_period_starts(): void
+    {
+        Setting::set('app.timezone', 'Asia/Dhaka');
+        $this->travelTo(Carbon::parse('2029-01-30', 'Asia/Dhaka'));
+        $router = $this->offlineRouter();
+        $profile = RouterProfile::create(['router_id' => $router->id, 'name' => 'Monthly', 'type' => 'pppoe']);
+        $plan = Package::create([
+            'name' => 'Monthly', 'router_id' => $router->id, 'router_profile_id' => $profile->id,
+            'connection_type' => 'pppoe', 'download_speed' => 10000, 'upload_speed' => 10000,
+            'monthly_price' => 500, 'validity_unit' => 'months', 'validity' => 1,
+        ]);
+        $customer = Customer::create([
+            'customer_id' => 'C-1', 'full_name' => 'Monthly customer', 'phone_primary' => '01700000000',
+            'package_id' => $plan->id, 'router_id' => $router->id, 'connection_type' => 'pppoe',
+            'registration_date' => '2029-01-01', 'expiration_date' => '2029-02-01',
+        ]);
+        $this->mock(ProvisioningService::class)->shouldReceive('enableCustomer')->once()->andReturn(['ok' => true]);
+
+        $this->post(route('admin.customers.renew', $customer), ['amount' => 500, 'payment_method' => 'cash'])
+            ->assertRedirect()->assertSessionHas('success', 'Renewed until 2029-03-01.');
+        $this->assertSame('2029-03-01', $customer->fresh()->expiration_date->toDateString());
     }
 }

@@ -69,6 +69,7 @@
                     <select name="validity"
                         class="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-white text-sm focus:outline-none focus:border-cyan-500">
                         <option value="">All Validity</option>
+                        <option value="months" @selected($filters['validity'] === 'months')>Monthly</option>
                         @foreach($validities as $v)
                         <option value="{{ $v }}" @selected($filters['validity'] == $v)>{{ $v }} Days</option>
                         @endforeach
@@ -171,7 +172,7 @@
                         </td>
                         <td class="px-3 py-3 text-slate-400">{{ number_format($package->download_speed / 1000, 0) }}Mbps</td>
                         <td class="px-3 py-3 font-semibold text-white">{{ number_format($package->monthly_price, 0) }}</td>
-                        <td class="px-3 py-3 text-slate-400">{{ $package->validity }}d{{ $package->validity_hour > 0 ? $package->validity_hour . 'h' : '0h' }}</td>
+                        <td class="px-3 py-3 text-slate-400">{{ $package->validityLabel($calendar) }}</td>
                         <td class="px-3 py-3 text-slate-400">{{ $package->volume ?? 'Unlimited' }}</td>
                         <td class="px-3 py-3 text-slate-400">{{ $package->customers_count }}</td>
                         <td class="px-3 py-3">
