@@ -2,14 +2,15 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Exports\SubZonesExport;
 use App\Http\Controllers\Controller;
+use App\Imports\SubZonesImport;
 use App\Models\SubZone;
 use App\Models\Zone;
+use App\Support\SubZoneSchema;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Maatwebsite\Excel\Facades\Excel;
-use App\Imports\SubZonesImport;
-use App\Exports\SubZonesExport;
 
 class SubZoneController extends Controller
 {
@@ -30,6 +31,7 @@ class SubZoneController extends Controller
             'description' => 'nullable|string|max:1000',
         ]);
 
+        SubZoneSchema::ensureReady();
         $subZone = SubZone::create($data);
 
         if ($request->wantsJson()) {
@@ -48,6 +50,7 @@ class SubZoneController extends Controller
             'description' => 'nullable|string|max:1000',
         ]);
 
+        SubZoneSchema::ensureReady();
         $subZone->update($data);
 
         if ($request->wantsJson()) {
@@ -63,6 +66,7 @@ class SubZoneController extends Controller
             if (request()->wantsJson()) {
                 return response()->json(['ok' => false, 'message' => 'Sub Zone has customers assigned. Reassign them first.'], 422);
             }
+
             return back()->withErrors(['delete' => 'Sub Zone has customers assigned. Reassign them first.']);
         }
 
@@ -89,7 +93,7 @@ class SubZoneController extends Controller
     /** Export sub zones to Excel. */
     public function export()
     {
-        return Excel::download(new SubZonesExport, 'sub_zones_' . now()->format('Ymd_His') . '.xlsx');
+        return Excel::download(new SubZonesExport, 'sub_zones_'.now()->format('Ymd_His').'.xlsx');
     }
 
     /** Import sub zones from Excel. */
@@ -100,10 +104,12 @@ class SubZoneController extends Controller
         ]);
 
         try {
+            SubZoneSchema::ensureReady();
             Excel::import(new SubZonesImport, $request->file('file'));
+
             return response()->json(['ok' => true, 'message' => 'Sub Zones imported successfully.']);
         } catch (\Exception $e) {
-            return response()->json(['ok' => false, 'message' => 'Import failed: ' . $e->getMessage()], 422);
+            return response()->json(['ok' => false, 'message' => 'Import failed: '.$e->getMessage()], 422);
         }
     }
 }

@@ -206,7 +206,9 @@ class PackageProfileTest extends TestCase
             'validity_unit' => 'months', 'color' => '#6366f1',
         ];
 
-        $this->get(route('admin.packages.create'))->assertOk()->assertSee('January 2028 · 31 days');
+        $this->get(route('admin.packages.create'))->assertOk()->assertSee('January 2028 · 31 days')
+            ->assertSee('value="1" selected>Enabled', false)
+            ->assertSee('id="colorPicker"', false);
         $this->post(route('admin.packages.store'), $data)->assertSessionHasNoErrors();
         $plan = Package::where('name', 'Monthly hotspot')->firstOrFail();
         $this->assertSame(1, $plan->validity);
@@ -217,7 +219,8 @@ class PackageProfileTest extends TestCase
             ->assertSee('February 2028 · 29 days')
             ->assertSee('value="months" selected', false)
             ->assertSee('value="hotspot" selected', false)
-            ->assertSee('value="0" selected', false)
+            ->assertSee('value="0" selected>Disabled', false)
+            ->assertSee('>#6366f1</span>', false)
             ->assertSee('value="Guest"', false)
             ->assertSee('value="25"', false)
             ->assertDontSee('type="color"', false);

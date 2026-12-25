@@ -9,7 +9,10 @@
     $profile = old('profile_name', $sameMapping ? $package->routerProfile?->name : '');
     $colors = $package->cardColors();
     $savedColor = strtolower($package->color ?? '');
-    $color = old('color', isset($colors[$savedColor]) ? $savedColor : '#94a3b8');
+    $defaultColor = isset($colors[$savedColor]) ? $savedColor : '#94a3b8';
+    $submittedColor = old('color', $defaultColor);
+    $color = is_string($submittedColor) && isset($colors[$submittedColor]) ? $submittedColor : $defaultColor;
+    $enabled = old('is_active', $package->is_active ?? true);
 @endphp
 
 <div class="max-w-3xl">
@@ -119,8 +122,8 @@
             <div>
                 <label for="planStatus" class="{{ $label }}">Plan Status</label>
                 <select id="planStatus" name="is_active" class="{{ $field }}">
-                    <option value="1" @selected(old('is_active', $package->is_active ?? false))>Enabled</option>
-                    <option value="0" @selected(!old('is_active', $package->is_active ?? false))>Disabled</option>
+                    <option value="1" @selected($enabled)>Enabled</option>
+                    <option value="0" @selected(!$enabled)>Disabled</option>
                 </select>
             </div>
         </div>
@@ -139,14 +142,21 @@
             </fieldset>
             <fieldset>
                 <legend class="{{ $label }}">Card Color</legend>
-                <div class="flex flex-wrap gap-2 py-1">
-                    @foreach($colors as $hex => $name)
-                        <label class="cursor-pointer" title="{{ $name }}">
-                            <input type="radio" name="color" value="{{ $hex }}" aria-label="{{ $name }}" @checked($color === $hex) class="peer sr-only">
-                            <span style="background-color: {{ $hex }}" aria-hidden="true" class="flex h-7 w-7 items-center justify-center rounded-md border border-black/10 font-bold text-transparent peer-checked:text-white peer-checked:ring-2 peer-checked:ring-slate-500 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-cyan-500">✓</span>
-                        </label>
-                    @endforeach
-                </div>
+                <details id="colorPicker" class="relative">
+                    <summary class="flex cursor-pointer list-none items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white">
+                        <span id="colorPreview" aria-hidden="true" class="h-5 w-5 rounded border border-black/10" style="background-color: {{ $color }}"></span>
+                        <span id="colorCode" class="font-mono">{{ $color }}</span>
+                        <i data-lucide="chevron-down" aria-hidden="true" class="ml-auto h-4 w-4"></i>
+                    </summary>
+                    <div class="absolute inset-x-0 top-full z-20 mt-1 grid grid-cols-6 gap-2 rounded-lg border border-slate-300 bg-white p-3 shadow-lg dark:border-slate-700 dark:bg-slate-800">
+                        @foreach($colors as $hex => $name)
+                            <label class="cursor-pointer" title="{{ $name }} ({{ $hex }})">
+                                <input type="radio" name="color" value="{{ $hex }}" aria-label="{{ $name }} ({{ $hex }})" @checked($color === $hex) class="peer sr-only">
+                                <span style="background-color: {{ $hex }}" aria-hidden="true" class="flex h-8 items-center justify-center rounded-md border border-black/10 font-bold text-transparent peer-checked:text-white peer-checked:ring-2 peer-checked:ring-slate-500 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-cyan-500">✓</span>
+                            </label>
+                        @endforeach
+                    </div>
+                </details>
             </fieldset>
         </div>
 

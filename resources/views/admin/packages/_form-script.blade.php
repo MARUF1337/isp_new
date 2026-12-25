@@ -1,6 +1,32 @@
 <script>
 (() => {
     const form = document.getElementById('packageForm');
+    const colorPicker = document.getElementById('colorPicker');
+    const colorTrigger = colorPicker.querySelector('summary');
+
+    function refreshColor() {
+        const color = form.elements.color.value;
+        document.getElementById('colorCode').textContent = color;
+        document.getElementById('colorPreview').style.backgroundColor = color;
+    }
+
+    colorPicker.addEventListener('change', refreshColor);
+    colorPicker.addEventListener('click', event => {
+        if (event.target.matches('input[name=color]')) {
+            refreshColor();
+            colorPicker.open = false;
+            colorTrigger.focus();
+        }
+    });
+    colorPicker.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && colorPicker.open) {
+            colorPicker.open = false;
+            colorTrigger.focus();
+        }
+    });
+    document.addEventListener('click', event => {
+        if (!colorPicker.contains(event.target)) colorPicker.open = false;
+    });
     const unit = form.elements.validity_unit;
     const days = form.elements.validity;
     const monthLength = document.getElementById('monthLength');
@@ -113,6 +139,8 @@
     router.addEventListener('change', loadMapping);
     protocol.addEventListener('change', loadMapping);
     form.addEventListener('reset', () => setTimeout(() => {
+        refreshColor();
+        colorPicker.open = false;
         refreshValidity();
         loadMapping();
     }, 0));

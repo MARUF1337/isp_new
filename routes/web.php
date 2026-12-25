@@ -145,7 +145,7 @@ Route::middleware(['auth', 'installed'])->prefix('admin')->name('admin.')->group
     Route::get('subzones/export', [SubZoneController::class, 'export'])->name('subzones.export');
     Route::post('subzones/import', [SubZoneController::class, 'import'])->name('subzones.import');
     Route::get('subzones/{subZone}/customers', [SubZoneController::class, 'subZoneCustomers'])->name('subzones.customers');
-    Route::resource('subzones', SubZoneController::class)->only(['index', 'store', 'update', 'destroy']);
+    Route::resource('subzones', SubZoneController::class)->parameters(['subzones' => 'subZone'])->only(['index', 'store', 'update', 'destroy']);
     Route::resource('resellers', ResellerController::class);
 
     // OLT / ONU
