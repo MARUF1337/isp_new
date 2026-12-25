@@ -342,8 +342,9 @@ class PackageProfileTest extends TestCase
             'More Actions', 'Suspend/Restore', 'Bulk Extend', 'Change Owner', 'Change Zone',
             'Change Billing Type', 'Change Billing Category', 'Change Server', 'Change Plan',
             'Adv Renew', 'Change Date', 'BTRC Report', 'BTRC Report New', 'Export',
-            'Activate Client', 'Left Client', 'Delete Client',
-        ]);
+            'Activate Client', 'Left Client',
+        ])->assertDontSee('Delete Client');
+        $this->get(route('admin.customers.index', ['status'=>'left']))->assertSee('Delete Client');
         $bulk = route('admin.customers.bulk');
         $selection = ['ids'=>[$client->id]];
         $this->post($bulk, $selection + ['action'=>'delete'])->assertSessionHas('error');
@@ -369,6 +370,75 @@ class PackageProfileTest extends TestCase
             && $request['recipients'] === [$client->phone_primary]);
         $this->assertEquals(0, auth()->user()->fresh()->sms_limit);
         \Illuminate\Support\Facades\Http::assertSentCount(1);
+    }
+
+    public function test_account_windows_and_page_exports(): void
+    {
+        $this->travelTo(Carbon::parse('2028-01-31 12:00:00'));
+        $router = $this->offlineRouter();
+        $profile = RouterProfile::create(['router_id'=>$router->id,'name'=>'Plan','type'=>'pppoe']);
+        $plan = Package::create(['name'=>'Plan','router_id'=>$router->id,'router_profile_id'=>$profile->id,'connection_type'=>'pppoe',
+            'download_speed'=>1000,'upload_speed'=>1000,'monthly_price'=>500,'validity'=>1,'validity_unit'=>'months']);
+        foreach (range(-1, 20) as $day) {
+            $client = Customer::create([
+                'customer_id'=>'Day'.$day,'full_name'=>'Client '.$day,'phone_primary'=>'01700000000',
+                'package_id'=>$plan->id,'router_id'=>$router->id,'connection_type'=>'pppoe',
+                'registration_date'=>today(),'expiration_date'=>today()->addDays($day),'status'=>'active',
+            ]);
+        }
+        $client->forceFill(['created_at'=>today()->subDay()])->save();
+        foreach (['today'=>21, 'expire-3'=>4, 'expire-7'=>8, 'active'=>21, 'expired'=>1] as $key=>$count) {
+            $field = in_array($key, ['active','expired']) ? 'status' : 'filter';
+            $this->get(route('admin.customers.index', [$field=>$key]))->assertOk()
+                ->assertViewHas('customers', function ($rows) use ($key, $count) {
+                    $this->assertSame($count, $rows->total(), $key);
+                    return $rows->perPage() === 20;
+                });
+        }
+        $client->update(['status'=>'pending_activation']);
+        $this->get(route('admin.customers.index', ['status'=>'pending']))->assertOk()
+            ->assertSee('Bulk SMS')->assertSee('More Actions')->assertSee('Export (current page)');
+        $this->mock(ProvisioningService::class)->shouldReceive('provisionCustomer')->once()->andReturn(['ok'=>true]);
+        $preview = $this->post(route('admin.customers.renew-preview'), [
+            'ids'=>[$client->id], 'pending'=>1, 'days'=>1,
+        ])->assertOk();
+        $this->post(route('admin.customers.renew-confirm'), ['batch'=>$preview->viewData('batch')])->assertSessionHas('success');
+        $this->assertSame('2028-02-01', $client->fresh()->expiration_date->toDateString());
+        foreach (['expire-3', 'expire-7'] as $filter) {
+            $this->get(route('admin.customers.index', compact('filter')))->assertOk()->assertSee('Day20');
+        }
+        foreach (['csv','xlsx','pdf'] as $format) {
+            $response = $this->get(route('admin.customers.export', compact('format') + ['page'=>2]));
+            $response->assertOk()->assertDownload('accounts.'.$format);
+            if ($format === 'csv') {
+                $csv = file_get_contents($response->baseResponse->getFile()->getPathname());
+                $this->assertStringContainsString('Day20', $csv);
+                $this->assertStringNotContainsString('Day19', $csv);
+            }
+        }
+    }
+
+    public function test_pop_creation_debits_assigned_price_once_and_rolls_back_on_shortfall(): void
+    {
+        $user = auth()->user();
+        $user->assignRole(\Spatie\Permission\Models\Role::findOrCreate('pop-in-charge'));
+        $user->forceFill(['balance'=>350, 'managed_access'=>true])->save();
+        $router = $this->offlineRouter();
+        $zone = \App\Models\Zone::create(['name'=>'North']);
+        $profile = RouterProfile::create(['router_id'=>$router->id,'name'=>'Plan','type'=>'pppoe']);
+        $plan = Package::create(['name'=>'Plan','router_id'=>$router->id,'router_profile_id'=>$profile->id,'connection_type'=>'pppoe',
+            'download_speed'=>1000,'upload_speed'=>1000,'monthly_price'=>500,'validity'=>1,'validity_unit'=>'months']);
+        \Illuminate\Support\Facades\DB::table('package_user')->insert(['user_id'=>$user->id,'package_id'=>$plan->id,'sell_price'=>325]);
+        \Illuminate\Support\Facades\DB::table('user_zone')->insert(['user_id'=>$user->id,'zone_id'=>$zone->id]);
+        $this->mock(ProvisioningService::class)->shouldReceive('provisionCustomer')->once()->andReturn(['ok'=>true]);
+        $data = ['router_id'=>$router->id,'package_id'=>$plan->id,'zone_id'=>$zone->id,'mode'=>'new',
+            'full_name'=>'Client','phone_primary'=>'01700000000','monthly_bill'=>1];
+        $this->get(route('admin.customers.create'))->assertOk()->assertSee('325');
+        $this->post(route('admin.customers.store'), $data + ['pppoe_username'=>'first'])->assertSessionHasNoErrors();
+        $this->post(route('admin.customers.store'), $data + ['pppoe_username'=>'second'])->assertSessionHasErrors('package_id');
+        $this->assertEquals(25, $user->fresh()->balance);
+        $this->assertDatabaseCount('user_balance_entries', 1);
+        $this->assertDatabaseCount('customers', 1);
     }
 
     public function test_initial_recharge_and_bulk_pending_renewal(): void
@@ -409,7 +479,7 @@ class PackageProfileTest extends TestCase
         $customer = Customer::create([
             'customer_id' => 'C-1', 'full_name' => 'Monthly customer', 'phone_primary' => '01700000000',
             'package_id' => $plan->id, 'router_id' => $router->id, 'connection_type' => 'pppoe',
-            'registration_date' => '2029-01-01', 'expiration_date' => '2029-02-01',
+            'status' => 'active', 'registration_date' => '2029-01-01', 'expiration_date' => '2029-02-01',
         ]);
         $this->mock(ProvisioningService::class)->shouldReceive('enableCustomer')->once()->andReturn(['ok' => true]);
 

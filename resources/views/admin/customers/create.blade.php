@@ -70,13 +70,13 @@
                 <select name="package_id" id="packageSelect" required class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
                     <option value="">— Select router first —</option>
                     @foreach($packages as $package)
-                        <option value="{{ $package->id }}" data-router="{{ $package->router_id }}" data-price="{{ $package->monthly_price }}" @selected(old('package_id') == $package->id)>{{ $package->name }} (৳{{ number_format($package->monthly_price, 0) }}) @if(!$package->routerProfile)⚠ orphaned @endif</option>
+                        <option value="{{ $package->id }}" data-router="{{ $package->router_id }}" data-price="{{ $package->monthly_price }}" @selected(old('package_id') == $package->id)>{{ $package->name }} @if(!$only && $prices->has($package->id)) ? Debit ?{{ $prices[$package->id] }} ? @endif (৳{{ number_format($package->monthly_price, 0) }}) @if(!$package->routerProfile)⚠ orphaned @endif</option>
                     @endforeach
                 </select>
             </div>
             <div>
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Zone</label>
-                <select name="zone_id" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+                <select name="zone_id" @required(auth()->user()->isAccountReseller()) class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
                     <option value="">— None —</option>
                     @foreach($zones as $zone)<option value="{{ $zone->id }}" @selected(old('zone_id') == $zone->id)>{{ $zone->name }}</option>@endforeach
                 </select>
@@ -165,7 +165,7 @@
 
     <div class="flex items-center gap-3">
         <button type="submit" class="inline-flex items-center gap-2 px-5 py-2.5 bg-sky-600 text-white text-sm font-medium rounded-lg hover:bg-sky-700"><i data-lucide="save" class="w-4 h-4"></i>Save Customer</button>
-        <a href="{{ route('admin.customers.index') }}" class="text-sm text-gray-500 hover:text-gray-700 dark:hover:text-gray-300">Cancel</a>
+        <a href="{{ route(auth()->user()->managed_access && auth()->user()->isAccountReseller() ? 'admin.operator' : 'admin.customers.index') }}" class="text-sm text-gray-500 hover:text-gray-700 dark:hover:text-gray-300">Cancel</a>
     </div>
 </form>
 @endsection

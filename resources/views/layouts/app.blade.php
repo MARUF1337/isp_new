@@ -209,7 +209,6 @@
                                 ['title' => 'Package Plan', 'href' => $R('admin.packages.index')],
                                 ['title' => 'Zone', 'href' => $R('admin.zones.index')],
                                 ['title' => 'Sub Zone', 'href' => $R('admin.subzones.index')],
-                                ['title' => 'Import Client', 'href' => $R('admin.customers.index', ['action' => 'import'])],
                                 ['title' => 'Server OLT', 'href' => $R('admin.olt.index')],
                                 ['title' => 'Setup Settings', 'href' => $R('admin.settings.setup')],
                                 ['title' => 'FTP / TV Links', 'href' => $R('admin.settings.index', ['group' => 'media'])],

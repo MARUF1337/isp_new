@@ -2,19 +2,24 @@
 
 namespace App\Exports;
 
-use App\Models\Customer;
-use Maatwebsite\Excel\Concerns\FromQuery;
+use PhpOffice\PhpSpreadsheet\Cell\StringValueBinder;
+use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithMapping;
 use Illuminate\Http\Request;
 
-class CustomersExport implements FromQuery, WithHeadings, WithMapping
+class CustomersExport extends StringValueBinder implements \Maatwebsite\Excel\Concerns\WithCustomValueBinder, FromCollection, WithHeadings, WithMapping
 {
-    public function __construct(protected Request $request) {}
+    private string $today;
 
-    public function query()
+    public function __construct(protected Request $request)
     {
-        return \App\Support\BillingAccounts::query($this->request)->orderBy('id');
+        $this->today = \App\Models\Package::calendarNow()->toDateString();
+    }
+
+    public function collection()
+    {
+        return \App\Support\BillingAccounts::page($this->request)->getCollection();
     }
 
     public function headings(): array
@@ -28,7 +33,7 @@ class CustomersExport implements FromQuery, WithHeadings, WithMapping
 
     public function map($customer): array
     {
-        return [
+        $row = [
             $customer->customer_id,
             $customer->full_name,
             $customer->pppoe_username,
@@ -38,11 +43,20 @@ class CustomersExport implements FromQuery, WithHeadings, WithMapping
             $customer->router->name ?? '',
             $customer->package->name ?? '',
             $customer->zone->name ?? '',
-            $customer->status,
+            \App\Support\BillingAccounts::displayStatus($customer, $this->today),
             $customer->monthly_bill,
             $customer->previous_due,
-            $customer->expiration_date?->format('Y-m-d'),
+            $customer->status === 'pending_activation' ? '' : $customer->expiration_date?->format('Y-m-d'),
             $customer->registration_date?->format('Y-m-d'),
         ];
+
+        if ($this->request->format === 'csv') {
+            foreach ($row as &$value) {
+                if (is_string($value) && preg_match('/^\s*[=+@-]/', $value)) {
+                    $value = "'".$value;
+                }
+            }
+        }
+        return $row;
     }
 }

@@ -103,7 +103,7 @@ Route::middleware(['auth', 'installed', \App\Http\Middleware\OperatorSession::cl
     Route::post('bulk-renew/confirm', [\App\Http\Controllers\Admin\BulkRenewController::class, 'confirm'])->name('customers.renew-confirm');
     Route::post('pending-accounts/renew', [CustomerController::class, 'renewPending'])->name('customers.renew-pending');
     Route::get('bulk-sms', [CustomerController::class, 'composeSms'])->name('customers.sms');
-    Route::resource('customers', CustomerController::class);
+    Route::resource('customers', CustomerController::class)->except('destroy');
     Route::post('customers/{customer}/activate', [CustomerController::class, 'activate'])->name('customers.activate');
     Route::post('customers/{customer}/suspend', [CustomerController::class, 'suspend'])->name('customers.suspend');
     Route::post('customers/{customer}/unsuspend', [CustomerController::class, 'unsuspend'])->name('customers.unsuspend');
@@ -117,7 +117,6 @@ Route::middleware(['auth', 'installed', \App\Http\Middleware\OperatorSession::cl
     Route::post('customers/{customer}/restore', [CustomerController::class, 'restore'])->name('customers.restore');
     Route::get('customers/{customer}/print', [CustomerController::class, 'print'])->name('customers.print');
     Route::get('customers-export', [CustomerController::class, 'export'])->name('customers.export');
-    Route::post('customers-import', [CustomerController::class, 'import'])->name('customers.import');
     Route::post('customers/bulk-action', [CustomerController::class, 'bulkAction'])->name('customers.bulk');
 
     // Billing

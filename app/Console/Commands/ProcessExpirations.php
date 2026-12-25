@@ -19,7 +19,7 @@ class ProcessExpirations extends Command
 
     public function handle(ProvisioningService $mikrotik): int
     {
-        $expired = Customer::whereDate('expiration_date', '<', now()->toDateString())
+        $expired = Customer::whereDate('expiration_date', '<', \App\Models\Package::calendarNow()->toDateString())
             ->whereIn('status', ['active', 'online', 'offline'])
             ->limit(200)
             ->get();

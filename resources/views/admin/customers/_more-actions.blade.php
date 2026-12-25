@@ -17,6 +17,8 @@
         'mark_left' => ['Left Client', 'user-minus', '#ffc542'],
         'delete' => ['Delete Client', 'trash-2', '#ff7979'],
     ];
+    if (request('status') !== 'left') unset($actions['delete']);
+    if ($pending) $actions = array_intersect_key($actions, array_flip(['owner', 'zone', 'billing', 'category']));
     $plans = $packages->where('is_active', true)->mapWithKeys(fn($plan) => [
         $plan->id => ($routers->firstWhere('id', $plan->router_id)?->name ?? 'Unknown').' / '.$plan->name
     ]);

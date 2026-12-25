@@ -27,6 +27,11 @@ class User extends Authenticatable
         'remember_token',
     ];
 
+    public function isAccountReseller(): bool
+    {
+        return !$this->hasRole('super-admin') && $this->hasAnyRole(['reseller', 'pop-in-charge']);
+    }
+
     protected function casts(): array
     {
         return [

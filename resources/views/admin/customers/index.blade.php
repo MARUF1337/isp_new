@@ -2,7 +2,16 @@
 @section('title', 'Customers')
 
 @section('content')
-@include('admin.partials._page-header', ['title' => $pending ? 'Pending Accounts' : 'All Accounts', 'subtitle' => 'PPPoE & Hotspot subscribers', 'createRoute' => 'admin.customers.create', 'createLabel' => 'Add Customer'])
+@php
+    $section = request('filter') ?: request('status');
+    $title = match ($section) {
+        'today' => "Today's Clients", 'expire-3' => 'Expire In 3 Days', 'expire-7' => 'Expire In 7 Days',
+        'pending', 'pending_activation' => 'Pending Accounts', 'suspended' => 'Suspended Accounts',
+        'active', 'expired', 'left' => ucfirst($section).' Accounts', default => 'All Accounts',
+    };
+    $today = \App\Models\Package::calendarNow()->toDateString();
+@endphp
+@include('admin.partials._page-header', ['title' => $title, 'subtitle' => 'PPPoE & Hotspot subscribers'])
 
 @php
     $yesNo = [1 => 'Yes', 0 => 'No'];
@@ -65,25 +74,23 @@
 @endpush
 <section class="mb-4 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4" x-data="{ filters:false, count:0 }" @selection.window="count=$event.detail">
     @include('admin.customers._renew-dialog')
-    <form id="bulkRenew" method="post" action="{{ route($pending ? 'admin.customers.renew-pending' : 'admin.customers.bulk') }}">
+    <form id="bulkRenew" method="post" action="{{ route('admin.customers.bulk') }}">
         @csrf
         <input type="hidden" name="batch" value="{{ Str::uuid() }}">
         <div class="account-tools flex flex-wrap items-center gap-2">
             <button type="button" @click="filters=!filters" aria-controls="account-filters" :aria-expanded="filters" class="text-emerald-600"><i data-lucide="filter" class="w-4 h-4"></i> Filter</button>
             <button type="button" value="renew" id="openRenew" class="text-amber-600"><i data-lucide="check-check" class="w-4 h-4"></i> Bulk Renew</button>
-            @unless($pending)
-                <button type="button" id="openSms" data-url="{{ route('admin.customers.sms') }}" class="sms-toggle text-sky-600"><i data-lucide="message-square" class="w-4 h-4"></i> Bulk SMS</button>
-                <button type="button" class="text-emerald-600" @click="document.getElementById('moreActions').showModal()">More <i data-lucide="chevron-down" class="w-4 h-4"></i></button>
-            @endunless
+            <button type="button" id="openSms" data-url="{{ route('admin.customers.sms') }}" class="sms-toggle text-sky-600"><i data-lucide="message-square" class="w-4 h-4"></i> Bulk SMS</button>
+            <button type="button" class="text-emerald-600" @click="document.getElementById('moreActions').showModal()">More <i data-lucide="chevron-down" class="w-4 h-4"></i></button>
             <span x-cloak x-show="count" class="text-xs" x-text="count+' selected'"></span>
         </div>
 
-        @unless($pending)
-            @include('admin.customers._more-actions')
-        @endunless
+        @include('admin.customers._more-actions')
     </form>
     <form method="get" action="{{ route('admin.customers.index') }}" class="mt-4">
-        @if(request('tab'))<input type="hidden" name="tab" value="{{ request('tab') }}">@endif
+        @foreach(request()->only('tab','rows','filter') as $key => $value)
+            <input type="hidden" name="{{ $key }}" value="{{ $value }}">
+        @endforeach
         <div id="account-filters" class="account-fields" x-show="filters" x-cloak x-transition.opacity.duration.150ms>
             @foreach($fields as $key=>[$label,$options])
                 <label>{{ $label }}
@@ -102,18 +109,18 @@
             <button type="submit">Search</button>
         </div>
         <div class="account-search">
-            <a class="text-sky-600" href="{{ route('admin.customers.export', request()->query()) }}">Export Excel</a>
-            <a href="{{ route('admin.customers.index', $pending ? ['status'=>'pending'] : []) }}">Reset</a>
+            @include('admin.customers._page-tools')
+            <a href="{{ route('admin.customers.index', request()->only('status','filter','rows','tab')) }}">Reset</a>
             <label>Search: <input type="search" name="search" value="{{ request('search') }}" enterkeyhint="search"></label>
         </div>
     </form>
 </section>
 <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden">
     @if($customers->isEmpty())
-        @include('admin.partials._empty', ['message' => 'No customers found', 'icon' => 'users', 'action' => route('admin.customers.create'), 'actionLabel' => 'Add Customer'])
+        @include('admin.partials._empty', ['message' => 'No customers found', 'icon' => 'users'])
     @else
         <div class="overflow-x-auto">
-            <table class="w-full text-sm">
+            <table id="accounts-page" class="w-full text-sm">
                 <thead class="bg-gray-50 dark:bg-gray-700/50 text-gray-500"><tr>
                     <th><input type="checkbox" id="selectPage" aria-label="Select page"></th>
                     <th class="text-left px-4 py-3 font-medium">Customer</th>
@@ -130,7 +137,7 @@
                 <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
                     @foreach($customers as $customer)
                         <tr class="hover:bg-gray-50 dark:hover:bg-gray-700/30">
-                            <td><input form="bulkRenew" type="checkbox" name="ids[]" value="{{ $customer->id }}" data-expiry="{{ $customer->expiration_date?->toDateString() }}" aria-label="Select {{ $customer->full_name }}"></td>
+                            <td><input form="bulkRenew" type="checkbox" name="ids[]" value="{{ $customer->id }}" data-expiry="{{ $pending ? null : $customer->expiration_date?->toDateString() }}" aria-label="Select {{ $customer->full_name }}"></td>
                             <td class="px-4 py-3">
                                 <a href="{{ route('admin.customers.show', $customer) }}" class="font-medium text-gray-900 dark:text-white hover:text-sky-600">{{ $customer->full_name }}</a>
                                 <p class="text-xs text-gray-500">{{ $customer->customer_id }}</p>
@@ -149,12 +156,14 @@
                             </td>
                             <td>{{ strtoupper($customer->connection_type) }}</td><td>{{ $customer->last_payment_date }}</td><td class="px-4 py-3 text-xs">
                                 {{ $pending ? 'Awaiting renewal' : $customer->expiration_date?->format('d M Y') }}
-                                @if(!$pending && $customer->days_remaining !== null && $customer->days_remaining <= 3 && $customer->days_remaining >= 0)
-                                    <span class="ml-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400">{{ $customer->days_remaining }}d</span>
+                                @php $remaining = $customer->expiration_date ? (int) \Carbon\Carbon::parse($today)->diffInDays($customer->expiration_date, false) : null; @endphp
+                                @if(!$pending && $remaining !== null && $remaining <= 3 && $remaining >= 0)
+                                    <span class="ml-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400">{{ $remaining }}d</span>
                                 @endif
                             </td>
                             <td class="px-4 py-3">
                                 @php
+                                    $displayStatus = \App\Support\BillingAccounts::displayStatus($customer, $today);
                                     $statusStyles = [
                                         'active' => 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400',
                                         'online' => 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400',
@@ -166,7 +175,7 @@
                                         'pending_activation' => 'bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-400',
                                     ];
                                 @endphp
-                                <span class="px-2 py-0.5 rounded text-xs font-medium {{ $statusStyles[$customer->status] ?? '' }}">{{ ucfirst(str_replace('_', ' ', $customer->status)) }}</span>
+                                <span class="px-2 py-0.5 rounded text-xs font-medium {{ $statusStyles[$displayStatus] ?? '' }}">{{ ucfirst(str_replace('_', ' ', $displayStatus)) }}</span>
                             </td>
                             <td class="px-4 py-3">
                                 <div class="flex items-center justify-end gap-1">

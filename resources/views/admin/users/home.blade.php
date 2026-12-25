@@ -3,6 +3,12 @@
 @section('manager')
 <h1>{{ $user->name }}</h1>
 @if(session('operator_actor'))<form method="post" action="{{ route('admin.return-admin') }}">@csrf<button>Return to administrator</button></form>@endif
+@if($user->isAccountReseller())
+<div class="bar">
+    <a class="btn" href="{{ route('admin.customers.create') }}">Create New</a>
+    <a class="btn" href="{{ route('admin.customers.create',['mode'=>'only']) }}">Create Only</a>
+</div>
+@endif
 @can('account.balance')<section><h2>Account balance</h2>{{ $user->balance }} Tk</section>@endcan
 @can('account.plans')<section><h2>Assigned plans</h2>@forelse($plans as $plan)<p>{{ $plan->name }} · {{ $plan->sell_price }} Tk</p>@empty No assigned plans. @endforelse</section>@endcan
 <section><h2>Assigned clients</h2><div class="scroll"><table>@forelse($clients as $client)<tr><td>{{ $client->full_name }}</td><td>{{ $client->connection_type }}</td>@can('client.info')<td>{{ $client->phone_primary }}</td>@endcan @can('client.expiry')<td>{{ $client->expiration_date?->toDateString() }}</td>@endcan

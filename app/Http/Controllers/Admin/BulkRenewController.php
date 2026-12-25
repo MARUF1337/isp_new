@@ -68,7 +68,7 @@ class BulkRenewController extends Controller
         $rows = [];
         foreach ($accounts as $account) {
             $previous = $account->expiration_date?->toDateString();
-            $start = $previous > $today->toDateString() ? $today->setDateFrom($account->expiration_date) : $today;
+            $start = !$data['pending'] && $previous > $today->toDateString() ? $today->setDateFrom($account->expiration_date) : $today;
             $end = isset($data['days']) ? $start->addDays((int) $data['days']) : $today->setDateFrom($data['until']);
             if ($end <= $start || $end->year > 9999) {
                 throw ValidationException::withMessages(['until' => "Select a date after {$start->toDateString()} for {$account->customer_id}."]);

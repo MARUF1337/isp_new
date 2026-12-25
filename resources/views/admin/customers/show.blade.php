@@ -38,10 +38,8 @@
             {{-- Quick actions --}}
             <div class="mt-5 flex flex-wrap gap-2 pt-4 border-t border-gray-200 dark:border-gray-700">
                 @if($customer->status === 'pending_activation')
-                    <form method="POST" action="{{ route('admin.customers.activate', $customer) }}">@csrf
-                        <button class="px-3.5 py-2 text-sm font-medium rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 inline-flex items-center gap-1.5"><i data-lucide="play" class="w-4 h-4"></i>Activate</button>
-                    </form>
-                @endif
+                    <a class="text-sky-600" href="{{ route('admin.customers.index',['status'=>'pending','search'=>$customer->customer_id]) }}">Bulk Renew in Pending Accounts</a>
+                @else
                 @if(in_array($customer->status, ['active', 'online', 'offline', 'expired']))
                     <form method="POST" action="{{ route('admin.customers.suspend', $customer) }}">@csrf
                         <button class="px-3.5 py-2 text-sm font-medium rounded-lg border border-amber-300 text-amber-700 dark:border-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-500/10 inline-flex items-center gap-1.5"><i data-lucide="pause" class="w-4 h-4"></i>Suspend</button>
@@ -69,6 +67,7 @@
                     <form method="POST" action="{{ route('admin.customers.mark-left', $customer) }}" onsubmit="return confirm('Mark as LEFT? Financial records are preserved.')">@csrf
                         <button class="px-3.5 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 inline-flex items-center gap-1.5"><i data-lucide="user-minus" class="w-4 h-4"></i>Mark Left</button>
                     </form>
+                @endif
                 @endif
                 <a href="{{ route('admin.customers.edit', $customer) }}" class="px-3.5 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 inline-flex items-center gap-1.5"><i data-lucide="pencil" class="w-4 h-4"></i>Edit</a>
             </div>

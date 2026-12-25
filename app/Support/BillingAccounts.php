@@ -8,6 +8,25 @@ use Illuminate\Database\Eloquent\Builder;
 
 class BillingAccounts
 {
+    public const ROWS = [20, 50, 100, 500, 1000, 2000];
+
+    public static function displayStatus(Customer $customer, string $today): string
+    {
+        if (in_array($customer->status, ['active', 'online', 'offline'], true)
+            && $customer->expiration_date && $customer->expiration_date->toDateString() < $today) {
+            return 'expired';
+        }
+
+        return $customer->status;
+    }
+
+    public static function page(Request $request)
+    {
+        $rows = $request->integer('rows');
+        return self::query($request)->latest()->orderByDesc('id')
+            ->paginate(in_array($rows, self::ROWS, true) ? $rows : 20)->withQueryString();
+    }
+
     public static function query(Request $request): Builder
     {
         $query = Customer::with(['router', 'package', 'zone', 'reseller']);
@@ -15,18 +34,31 @@ class BillingAccounts
         $query->where('status', $pending ? '=' : '!=', 'pending_activation')
             ->withMax('payments as last_payment_date', 'payment_date');
 
-        // Tab filters
-        if ($tab = $request->get('tab')) {
-            match ($tab) {
-                'active' => $query->where('status', 'active'),
-                'online' => $query->where('status', 'online'),
-                'expired' => $query->where('status', 'expired'),
-                'suspended' => $query->where('status', 'suspended'),
-                'left' => $query->where('status', 'left'),
-                'due' => $query->where('previous_due', '>', 0),
-                'upcoming' => $query->whereBetween('expiration_date', [today(), today()->addDays(7)]),
-                default => null,
-            };
+        $today = \App\Models\Package::calendarNow()->startOfDay();
+        $live = ['active', 'online', 'offline'];
+        $status = $request->status ?: $request->tab;
+        if ($status === 'active') {
+            $query->whereIn('status', $live)->where(fn ($q) => $q
+                ->whereNull('expiration_date')->orWhere('expiration_date', '>=', $today->toDateString()));
+        } elseif ($status === 'expired') {
+            $query->where(fn ($q) => $q->where('status', 'expired')
+                ->orWhere(fn ($q) => $q->whereIn('status', $live)->where('expiration_date', '<', $today->toDateString())));
+        } elseif (!$pending && ($request->status || in_array($status, ['online', 'suspended', 'left'], true))) {
+            $query->where('status', $status);
+        }
+        if ($request->tab === 'due') {
+            $query->where('previous_due', '>', 0);
+        }
+        if ($request->filter === 'today') {
+            $zone = config('app.timezone');
+            $query->where('created_at', '>=', $today->copy()->setTimezone($zone))
+                ->where('created_at', '<', $today->copy()->addDay()->setTimezone($zone));
+        }
+        if (in_array($request->filter, ['expire-3', 'expire-7'], true) || $request->tab === 'upcoming') {
+            $days = $request->filter === 'expire-3' ? 3 : 7;
+            $query->whereIn('status', $live)
+                ->where('expiration_date', '>=', $today->toDateString())
+                ->where('expiration_date', '<', $today->copy()->addDays($days + 1)->toDateString());
         }
 
         // Search
@@ -40,11 +72,9 @@ class BillingAccounts
         }
 
         // Filters
-        foreach (['router_id', 'package_id', 'zone_id', 'sub_zone_id', 'connection_type', 'reseller_id', 'status'] as $filter) {
+        foreach (['router_id', 'package_id', 'zone_id', 'sub_zone_id', 'connection_type', 'reseller_id'] as $filter) {
             if ($value = $request->get($filter)) {
-                if ($filter !== 'status' || ! $pending) {
-                    $query->where($filter, $value);
-                }
+                $query->where($filter, $value);
             }
         }
 

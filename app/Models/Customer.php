@@ -193,7 +193,7 @@ class Customer extends Model
     // Accessor
     public function getIsExpiredAttribute(): bool
     {
-        return $this->expiration_date && $this->expiration_date->isPast();
+        return $this->expiration_date && $this->expiration_date->toDateString() < Package::calendarNow()->toDateString();
     }
 
     public function getDaysRemainingAttribute(): int
@@ -202,7 +202,7 @@ class Customer extends Model
             return 0;
         }
 
-        return $this->expiration_date->diffInDays(now());
+        return (int) \Illuminate\Support\Carbon::parse(Package::calendarNow()->toDateString())->diffInDays($this->expiration_date, false);
     }
 
     public function getFormattedIdAttribute(): string

@@ -30,8 +30,7 @@ class CustomerController extends Controller
     public function index(Request $request)
     {
         $pending = in_array($request->status, ['pending', 'pending_activation'], true);
-        $query = \App\Support\BillingAccounts::query($request);
-        $customers = $query->latest()->paginate(25)->withQueryString();
+        $customers = \App\Support\BillingAccounts::page($request);
 
         return view('admin.customers.index', [
             'pending' => $pending,
@@ -48,11 +47,24 @@ class CustomerController extends Controller
 
     public function create()
     {
+        $user = auth()->user();
+        $packages = Package::where('is_active', true)->with('routerProfile');
+        $zones = Zone::with('branches.subZones');
+        $routers = Router::where('is_enabled', true);
+        $prices = collect();
+        if ($user->isAccountReseller()) {
+            $prices = DB::table('package_user')->where('user_id', $user->id)->pluck('sell_price', 'package_id');
+            $packages->whereKey($prices->keys()->all());
+            $routers->whereIn('id', (clone $packages)->select('router_id'));
+            $zones->whereIn('id', DB::table('user_zone')->where('user_id', $user->id)->select('zone_id'));
+        }
+
         return view('admin.customers.create', [
-            'routers' => Router::where('is_enabled', true)->orderBy('name')->get(),
-            'packages' => Package::where('is_active', true)->with('routerProfile')->orderBy('name')->get(),
-            'zones' => Zone::with('branches.subZones')->orderBy('name')->get(),
-            'resellers' => Reseller::where('is_active', true)->orderBy('name')->get(),
+            'prices' => $prices,
+            'routers' => $routers->orderBy('name')->get(),
+            'packages' => $packages->orderBy('name')->get(),
+            'zones' => $zones->orderBy('name')->get(),
+            'resellers' => $user->isAccountReseller() ? collect() : Reseller::where('is_active', true)->orderBy('name')->get(),
             'olts' => OltDevice::where('is_enabled', true)->orderBy('name')->get(),
         ]);
     }
@@ -60,7 +72,7 @@ class CustomerController extends Controller
     public function store(Request $request)
     {
         $data = $this->validated($request);
-        $request->validate(['mode'=>'sometimes|required|in:new,only','portal_password'=>'nullable|string|max:72']);
+        $request->validate(['mode'=>'required|in:new,only','portal_password'=>'nullable|string|max:72']);
         $only = $request->input('mode') === 'only';
         $plan = Package::whereKey($data['package_id'])->where('router_id',$data['router_id'])->where('is_active',true)->first();
         if (!$plan) {
@@ -78,16 +90,39 @@ class CustomerController extends Controller
         $data['portal_password'] = Hash::make($request->input('portal_password') ?: \Illuminate\Support\Str::random(32));
         $data['status'] = 'pending_activation';
         $data['provisioning_status'] = 'pending';
-        $data['expiration_date'] = $data['expiration_date'] ?? now()->toDateString();
+        $data['expiration_date'] = Package::calendarNow()->toDateString();
         $data['registration_date'] = $data['registration_date'] ?? now()->toDateString();
 
         DB::transaction(function () use ($data, $only) {
+            $user = auth()->user();
+            if ($user->isAccountReseller()) {
+                $user = \App\Models\User::lockForUpdate()->findOrFail($user->id);
+                $price = DB::table('package_user')->where(['user_id' => $user->id, 'package_id' => $data['package_id']])
+                    ->lockForUpdate()->value('sell_price');
+                abort_if($price === null, 403);
+                if (!DB::table('user_zone')->where(['user_id' => $user->id, 'zone_id' => $data['zone_id'] ?? null])->exists()) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['zone_id' => 'Choose an assigned zone.']);
+                }
+                $data['reseller_id'] = null;
+                if (!$only) {
+                    $balance = round($user->balance - $price, 2);
+                    if ($balance < $user->credit_limit) {
+                        throw \Illuminate\Validation\ValidationException::withMessages(['package_id' => 'Insufficient balance for this package.']);
+                    }
+                    $user->forceFill(['balance' => $balance])->save();
+                    DB::table('user_balance_entries')->insert([
+                        'user_id' => $user->id, 'actor_id' => $user->id, 'reference' => (string) \Illuminate\Support\Str::uuid(),
+                        'action' => 'debit', 'method' => 'activation', 'amount' => $price, 'balance_after' => $balance,
+                        'remarks' => 'Create New '.$data['customer_id'].' / '.$data['pppoe_username'], 'created_at' => now(),
+                    ]);
+                }
+            }
             $customer = Customer::create($data);
             if (!$only) {
                 $this->billing->renewCustomer($customer, ['amount'=>$customer->monthly_bill], true);
             }
         });
-        return redirect()->route('admin.customers.index', $only ? ['status'=>'pending_activation'] : [])
+        return redirect()->route($request->user()->managed_access && $request->user()->isAccountReseller() ? 'admin.operator' : 'admin.customers.index', $only ? ['status'=>'pending_activation'] : [])
             ->with('success', $only ? 'Client added to Pending Accounts.' : 'Client created and recharged for one month.');
     }
 
@@ -134,6 +169,7 @@ class CustomerController extends Controller
 
     public function activate(Customer $customer)
     {
+        abort_if($customer->status === 'pending_activation', 409, 'Use Bulk Renew to activate a pending account.');
         $res = $this->mikrotik->provisionCustomer($customer);
 
         $customer->update([
@@ -150,6 +186,7 @@ class CustomerController extends Controller
 
     public function suspend(Customer $customer)
     {
+        abort_if($customer->status === 'pending_activation', 409, 'Use Bulk Renew to activate a pending account.');
         $customer->update(['status' => 'suspended']);
         $res = $this->mikrotik->disableCustomer($customer);
         $this->mikrotik->disconnectSession($customer);
@@ -159,6 +196,7 @@ class CustomerController extends Controller
 
     public function unsuspend(Customer $customer)
     {
+        abort_if($customer->status === 'pending_activation', 409, 'Use Bulk Renew to activate a pending account.');
         $customer->update(['status' => 'active']);
         $res = $this->mikrotik->enableCustomer($customer);
 
@@ -167,6 +205,7 @@ class CustomerController extends Controller
 
     public function disable(Customer $customer)
     {
+        abort_if($customer->status === 'pending_activation', 409, 'Use Bulk Renew to activate a pending account.');
         $customer->update(['status' => 'disabled']);
         $res = $this->mikrotik->disableCustomer($customer);
 
@@ -175,6 +214,7 @@ class CustomerController extends Controller
 
     public function renew(Request $request, Customer $customer)
     {
+        abort_if($customer->status === 'pending_activation', 409, 'Use Bulk Renew to activate a pending account.');
         $data = $request->validate([
             'amount' => 'required|numeric|min:0',
             'payment_method' => 'required|string',
@@ -212,6 +252,7 @@ class CustomerController extends Controller
 
     public function changePackage(Request $request, Customer $customer)
     {
+        abort_if($customer->status === 'pending_activation', 409, 'Use Bulk Renew to activate a pending account.');
         $data = $request->validate(['package_id' => 'required|exists:packages,id']);
 
         $package = Package::with('routerProfile')->findOrFail($data['package_id']);
@@ -245,6 +286,7 @@ class CustomerController extends Controller
 
     public function markLeft(Customer $customer)
     {
+        abort_if($customer->status === 'pending_activation', 409, 'Use Bulk Renew to activate a pending account.');
         $customer->update(['status' => 'left']);
         $res = $this->mikrotik->disableCustomer($customer);
         $this->mikrotik->disconnectSession($customer);
@@ -267,16 +309,12 @@ class CustomerController extends Controller
 
     public function export(Request $request)
     {
-        return Excel::download(new \App\Exports\CustomersExport($request), 'customers.xlsx');
-    }
-
-    public function import(Request $request)
-    {
-        $request->validate(['file' => 'required|file|mimes:xlsx,csv']);
-
-        Excel::import(new \App\Imports\CustomersImport, $request->file('file'));
-
-        return back()->with('success', 'Customers imported.');
+        $export = new \App\Exports\CustomersExport($request);
+        if ($request->format === 'pdf') {
+            return \Barryvdh\DomPDF\Facade\Pdf::loadView('admin.customers.page-pdf', compact('export'))
+                ->setPaper('a3', 'landscape')->download('accounts.pdf');
+        }
+        return Excel::download($export, $request->format === 'csv' ? 'accounts.csv' : 'accounts.xlsx');
     }
 
     public function composeSms(Request $request)
@@ -286,7 +324,7 @@ class CustomerController extends Controller
             'ids.*' => 'required|integer|distinct',
         ]);
         $customers = Customer::whereIn('id', $data['ids'])->orderBy('id')->get();
-        if ($customers->count() !== count($data['ids']) || $customers->contains('status', 'pending_activation')) {
+        if ($customers->count() !== count($data['ids'])) {
             return redirect()->route('admin.customers.index')->with('error', 'Refresh and select existing accounts.');
         }
 
@@ -322,7 +360,8 @@ class CustomerController extends Controller
         ]);
 
         $customers = Customer::whereIn('id', $data['ids'])->orderBy('id')->get();
-        if ($customers->count() !== count($data['ids']) || $customers->contains('status', 'pending_activation')) {
+        if ($customers->count() !== count($data['ids'])
+            || ($customers->contains('status', 'pending_activation') && !in_array($data['action'], ['sms', 'zone', 'owner', 'category', 'billing'], true))) {
             return back()->with('error', 'Selection changed. Refresh and select active or existing accounts.');
         }
 
@@ -367,7 +406,7 @@ class CustomerController extends Controller
                     'owner', 'category' => $customer->update(['reseller_id' => $data['owner_id'] === 'direct' ? null : $data['owner_id']]),
                     'billing' => $customer->update(['billing_type' => $data['billing_type']]),
                     'server', 'plan' => $this->changePackage($request, $customer),
-                    'delete' => $customer->delete(),
+                    'delete' => Customer::whereKey($customer->id)->where('status', 'left')->delete(),
                     'suspend' => $this->suspend($customer),
                     'unsuspend' => $this->unsuspend($customer),
                     'disable' => $this->disable($customer),
