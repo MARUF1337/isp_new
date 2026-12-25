@@ -81,11 +81,6 @@ class CustomerController extends Controller
         $data['connection_type'] = $plan->connection_type;
         $data['monthly_bill'] ??= $plan->monthly_price;
 
-        // Duplicate PPPoE username check (DB + router)
-        if (Customer::where('pppoe_username', $data['pppoe_username'] ?? '')->exists()) {
-            return back()->withErrors(['pppoe_username' => 'This PPPoE username already exists.'])->withInput();
-        }
-
         $data['customer_id'] = 'CUST-' . strtoupper(\Illuminate\Support\Str::random(3)) . str_pad((string) (Customer::withTrashed()->max('id') + 1), 5, '0', STR_PAD_LEFT);
         $data['portal_password'] = Hash::make($request->input('portal_password') ?: \Illuminate\Support\Str::random(32));
         $data['status'] = 'pending_activation';
@@ -169,7 +164,7 @@ class CustomerController extends Controller
 
     public function update(Request $request, Customer $customer)
     {
-        $data = $this->validated($request, $customer->id);
+        $data = $this->validated($request);
         $customer->update($data);
 
         return redirect()->route('admin.customers.show', $customer)->with('success', 'Customer updated.');
@@ -506,14 +501,12 @@ class CustomerController extends Controller
         return redirect()->route('admin.customers.index')->with('success', "Gateway accepted $credits SMS.");
     }
 
-    protected function validated(Request $request, ?int $ignoreId = null): array
+    protected function validated(Request $request): array
     {
-        $unique = $ignoreId ? Rule::unique('customers', 'pppoe_username')->ignore($ignoreId) : 'unique:customers,pppoe_username';
-
         return $request->validate([
             'full_name' => 'required|string|max:255',
             'full_name_bn' => 'nullable|string|max:255',
-            'pppoe_username' => ['required', 'string', 'max:64', $unique],
+            'pppoe_username' => ['required', 'string', 'max:64'],
             'pppoe_password' => 'nullable|string|max:64',
             'phone_primary' => 'required|string|max:20',
             'phone_secondary' => 'nullable|string|max:20',

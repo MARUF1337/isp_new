@@ -464,6 +464,26 @@ class PackageProfileTest extends TestCase
         $this->assertDatabaseCount('customers', 1);
     }
 
+    public function test_pppoe_username_can_be_reused_on_the_same_router(): void
+    {
+        $router = $this->offlineRouter();
+        $profile = RouterProfile::create(['router_id'=>$router->id,'name'=>'Shared','type'=>'pppoe']);
+        $plan = Package::create(['name'=>'Shared','router_id'=>$router->id,'router_profile_id'=>$profile->id,
+            'connection_type'=>'pppoe','download_speed'=>1000,'upload_speed'=>1000,'monthly_price'=>500,
+            'validity'=>1,'validity_unit'=>'months']);
+        $this->mock(ProvisioningService::class)->shouldReceive('provisionCustomer')->twice()->andReturn(['ok'=>true]);
+        $data = ['router_id'=>$router->id,'package_id'=>$plan->id,'phone_primary'=>'01700000000',
+            'pppoe_username'=>'repeat-user','static_ip'=>'10.0.0.8','full_name'=>'Repeat client'];
+        foreach (['new','new','only','only'] as $mode) {
+            $this->post(route('admin.customers.store'), $data + compact('mode'))->assertSessionHasNoErrors()->assertRedirect();
+        }
+        $accounts = Customer::where('pppoe_username','repeat-user')->get();
+        $this->assertCount(4, $accounts->pluck('customer_id')->unique());
+        $this->assertCount(2, $accounts->where('status','pending_activation'));
+        $this->assertDatabaseCount('payments', 2);
+        $this->put(route('admin.customers.update',$accounts->first()), $data)->assertSessionHasNoErrors();
+    }
+
     public function test_initial_recharge_and_bulk_pending_renewal(): void
     {
         $this->travelTo(Carbon::parse('2028-01-31 12:00:00'));
