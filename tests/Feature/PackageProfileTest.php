@@ -278,6 +278,43 @@ class PackageProfileTest extends TestCase
         $this->assertDatabaseHas('packages', ['id' => $plan->id, 'validity_unit' => 'months', 'validity' => 1]);
     }
 
+    public function test_bulk_renewal_filters_and_sms_credits(): void
+    {
+        $router = $this->offlineRouter();
+        $profile = RouterProfile::create(['router_id'=>$router->id,'name'=>'Monthly','type'=>'pppoe']);
+        $plan = Package::create([
+            'name'=>'Monthly','router_id'=>$router->id,'router_profile_id'=>$profile->id,
+            'connection_type'=>'pppoe','download_speed'=>1000,'upload_speed'=>1000,
+            'monthly_price'=>500,'validity'=>1,'validity_unit'=>'months',
+        ]);
+        $client = Customer::create([
+            'customer_id'=>'C-7','full_name'=>'Bulk client','phone_primary'=>'01700000000',
+            'package_id'=>$plan->id,'router_id'=>$router->id,'connection_type'=>'pppoe',
+            'registration_date'=>today(),'expiration_date'=>today(),'status'=>'expired',
+            'billing_date'=>'2026-01-15','previous_due'=>20,'pon_port'=>'PON2','onu_serial'=>'serial',
+        ]);
+        $this->mock(ProvisioningService::class)->shouldReceive('enableCustomer')->once()->andReturn(['ok'=>true]);
+        $data = ['action'=>'renew','ids'=>[$client->id],'batch'=>(string) \Illuminate\Support\Str::uuid()];
+        $this->post(route('admin.customers.bulk'), $data)->assertSessionHas('success');
+        $this->post(route('admin.customers.bulk'), $data)->assertSessionHas('error');
+        $this->assertDatabaseCount('payments', 1);
+        $this->assertDatabaseHas('payments', ['amount'=>500]);
+        $this->get(route('admin.customers.index', [
+            'cycle_date'=>15,'cycle_type'=>'months','balance'=>'negative','onu'=>1,'pon_port'=>'PON2',
+            'payment_from'=>today()->toDateString(),'payment_to'=>today()->toDateString(),
+        ]))->assertOk()->assertSee('Bulk client');
+        $this->get(route('admin.customers.index', ['onu'=>0]))->assertOk()->assertDontSee('Bulk client');
+
+        config(['services.sms'=>['url'=>'https://sms.test/send','token'=>'test']]);
+        \Illuminate\Support\Facades\Http::fake(['sms.test/*'=>\Illuminate\Support\Facades\Http::response(['success'=>true])]);
+        auth()->user()->forceFill(['sms_limit'=>1])->save();
+        $this->post(route('admin.customers.bulk'), [
+            'action'=>'sms','ids'=>[$client->id],'batch'=>(string) \Illuminate\Support\Str::uuid(),'message'=>'Test',
+        ])->assertSessionHas('success');
+        $this->assertEquals(0, auth()->user()->fresh()->sms_limit);
+        \Illuminate\Support\Facades\Http::assertSentCount(1);
+    }
+
     public function test_initial_recharge_and_bulk_pending_renewal(): void
     {
         $this->travelTo(Carbon::parse('2028-01-31 12:00:00'));

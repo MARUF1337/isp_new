@@ -4,6 +4,15 @@
 
 @section('content')
 <div class="space-y-6" x-data="{ tab: {} }">
+    <div class="flex flex-wrap justify-end items-center gap-3 text-sm font-medium">
+        <span class="rounded-full px-4 py-2" style="background:#fbbf24;color:#422006" title="Available SMS credits">
+            SMS <strong class="ml-1">{{ number_format(auth()->user()->sms_limit ?? 0) }}</strong>
+        </span>
+        <span class="rounded-full px-4 py-2" style="background:#67e8f9;color:#083344">
+            Balance <strong class="ml-1">৳{{ number_format(auth()->user()->balance ?? 0, 2) }}</strong>
+        </span>
+        <button type="button" onclick="location.reload()" aria-label="Refresh dashboard" class="rounded-lg bg-sky-600 text-white p-2"><i data-lucide="refresh-cw" class="w-4 h-4"></i></button>
+    </div>
 
     {{-- ===================== ROW 1: Stat Cards ===================== --}}
     <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">

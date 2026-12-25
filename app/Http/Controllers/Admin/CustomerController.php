@@ -34,6 +34,8 @@ class CustomerController extends Controller
 
         return view('admin.customers.index', [
             'pending' => $pending,
+            'olts' => OltDevice::orderBy('name')->get(),
+            'ports' => Customer::whereNotNull('pon_port')->where('pon_port', '!=', '')->distinct()->orderBy('pon_port')->pluck('pon_port'),
             'subZones' => SubZone::orderBy('name')->get(),
             'customers' => $customers,
             'routers' => Router::orderBy('name')->get(),
@@ -94,7 +96,7 @@ class CustomerController extends Controller
         $count = DB::transaction(function () use ($data) {
             $customers = Customer::whereKey($data['ids'])->where('status','pending_activation')->orderBy('id')->lockForUpdate()->get();
             foreach ($customers as $customer) {
-                $this->billing->renewCustomer($customer, ['amount'=>$customer->monthly_bill ?: $customer->package->monthly_price], true);
+                $this->billing->renewCustomer($customer, ['amount'=>(float) $customer->monthly_bill ?: $customer->package->monthly_price], true);
             }
             return $customers->count();
         });
@@ -279,27 +281,86 @@ class CustomerController extends Controller
     public function bulkAction(Request $request)
     {
         $data = $request->validate([
-            'action' => 'required|in:suspend,unsuspend,disable,activate,mark_left,delete',
-            'ids' => 'required|array',
-            'ids.*' => 'exists:customers,id',
+            'action' => 'required|in:renew,sms,suspend,unsuspend,disable,activate,mark_left',
+            'ids' => 'required|array|min:1|max:25',
+            'ids.*' => 'integer|distinct|exists:customers,id',
+            'message' => 'required_if:action,sms|nullable|string|max:500',
+            'batch' => 'required_if:action,renew,sms|uuid',
         ]);
 
-        $customers = Customer::whereIn('id', $data['ids'])->get();
-        $done = 0;
-
-        foreach ($customers as $customer) {
-            match ($data['action']) {
-                'suspend' => $this->suspend($request, $customer),
-                'unsuspend' => $this->unsuspend($customer),
-                'disable' => $this->disable($customer),
-                'activate' => $this->activate($customer),
-                'mark_left' => $this->markLeft($customer),
-                default => null,
-            };
-            $done++;
+        $customers = Customer::whereIn('id', $data['ids'])->orderBy('id')->get();
+        if ($customers->count() !== count($data['ids']) || $customers->contains('status', 'pending_activation')) {
+            return back()->with('error', 'Selection changed. Refresh and select active or existing accounts.');
         }
 
-        return back()->with('success', "{$done} customers processed.");
+        if (in_array($data['action'], ['renew', 'sms'], true)) {
+            $key = 'billing:'.$request->user()->id.':'.$data['batch'];
+            if (! \Illuminate\Support\Facades\Cache::add($key, true, now()->addDay())) {
+                return back()->with('error', 'Batch already submitted. Refresh to check the result.');
+            }
+        }
+        if ($data['action'] === 'sms') {
+            return $this->sendBulkSms($request, $customers);
+        }
+
+        $failed = [];
+        foreach ($customers as $customer) {
+            try {
+                match ($data['action']) {
+                    'renew' => DB::transaction(function () use ($customer) {
+                        $account = Customer::lockForUpdate()->findOrFail($customer->id);
+                        $amount = (float) $account->monthly_bill ?: $account->package?->monthly_price;
+                        if (! $account->package || $account->status === 'pending_activation' || $amount <= 0) {
+                            throw new \DomainException('Invalid renewal account or bill');
+                        }
+                        $this->billing->renewCustomer($account, ['amount' => $amount, 'payment_method' => 'cash']);
+                    }),
+                    'suspend' => $this->suspend($customer),
+                    'unsuspend' => $this->unsuspend($customer),
+                    'disable' => $this->disable($customer),
+                    'activate' => $this->activate($customer),
+                    'mark_left' => $this->markLeft($customer),
+                };
+            } catch (\Throwable $exception) {
+                report($exception);
+                $failed[] = $customer->customer_id;
+            }
+        }
+
+        if ($failed) {
+            return back()->with('error', 'Check these accounts before retrying: '.implode(', ', $failed));
+        }
+        return back()->with('success', $customers->count().' accounts processed.');
+    }
+
+    private function sendBulkSms(Request $request, $customers)
+    {
+        $gateway = config('services.sms');
+        if (! $gateway['url'] || ! $gateway['token']) {
+            return back()->with('error', 'Configure SMS_GATEWAY_URL and SMS_GATEWAY_TOKEN before sending SMS.');
+        }
+        $phones = $customers->pluck('phone_primary')->filter()->unique()->values();
+        $user = $request->user();
+        $credits = $phones->count();
+        if (! $credits || ! $user->newQuery()->whereKey($user->id)->where('sms_limit', '>=', $credits)->decrement('sms_limit', $credits)) {
+            return back()->with('error', 'Check recipient numbers and available SMS credits.');
+        }
+
+        try {
+            $response = \Illuminate\Support\Facades\Http::withToken($gateway['token'])
+                ->timeout(15)->withoutRedirecting()->post($gateway['url'], [
+                    'recipients' => $phones->all(),
+                    'message' => $request->input('message'),
+                ]);
+        } catch (\Illuminate\Http\Client\ConnectionException $exception) {
+            $user->increment('sms_limit', $credits);
+            return back()->with('error', 'Gateway unavailable. Verify delivery before retrying.');
+        }
+        if (! $response->successful() || $response->json('success') !== true) {
+            $user->increment('sms_limit', $credits);
+            return back()->with('error', 'SMS gateway did not confirm the batch.');
+        }
+        return back()->with('success', "Gateway accepted $credits SMS.");
     }
 
     protected function validated(Request $request, ?int $ignoreId = null): array

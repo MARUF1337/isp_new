@@ -48,6 +48,45 @@ class BillingAccounts
             }
         }
 
+        foreach (['olt_id', 'pon_port'] as $field) {
+            if ($request->filled($field)) {
+                $query->where($field, $request->input($field));
+            }
+        }
+        if ($request->filled('cycle_type')) {
+            $query->whereHas('package', fn ($plan) => $plan->where('validity_unit', $request->cycle_type));
+        }
+        if ($request->filled('cycle_date')) {
+            $query->whereDay('billing_date', $request->integer('cycle_date'));
+        }
+        if ($request->filled('category')) {
+            $query->whereNull('reseller_id', 'and', $request->category === 'reseller');
+        }
+        if ($request->filled('discounted')) {
+            $query->where('discount_amount', $request->boolean('discounted') ? '>' : '=', 0);
+        }
+        if ($request->filled('extended')) {
+            $query->whereColumn('expiration_date', $request->boolean('extended') ? '>' : '<=', 'billing_date');
+        }
+        if ($request->filled('onu')) {
+            $query->whereRaw("coalesce(onu_serial, '') ".($request->boolean('onu') ? '<>' : '=')." ''");
+        }
+        $operator = ['positive' => '>', 'negative' => '<', 'zero' => '='][$request->balance] ?? null;
+        if ($operator) {
+            $query->whereColumn('advance_balance', $operator, 'previous_due');
+        }
+        if ($request->filled('payment_from') || $request->filled('payment_to')) {
+            $query->whereHas('payments', function ($payments) use ($request) {
+                $payments->where('status', 'completed');
+                if ($request->filled('payment_from')) {
+                    $payments->whereDate('payment_date', '>=', $request->payment_from);
+                }
+                if ($request->filled('payment_to')) {
+                    $payments->whereDate('payment_date', '<=', $request->payment_to);
+                }
+            });
+        }
+
         foreach (['expiry' => 'expiration_date', 'join' => 'registration_date'] as $prefix => $column) {
             foreach (['from' => '>=', 'to' => '<='] as $suffix => $operator) {
                 if ($date = $request->input($prefix.'_'.$suffix)) {
