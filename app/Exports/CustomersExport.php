@@ -14,13 +14,7 @@ class CustomersExport implements FromQuery, WithHeadings, WithMapping
 
     public function query()
     {
-        return Customer::query()
-            ->with(['router', 'package', 'zone'])
-            ->when($this->request->get('router_id'), fn ($q, $v) => $q->where('router_id', $v))
-            ->when($this->request->get('package_id'), fn ($q, $v) => $q->where('package_id', $v))
-            ->when($this->request->get('zone_id'), fn ($q, $v) => $q->where('zone_id', $v))
-            ->when($this->request->get('status'), fn ($q, $v) => $q->where('status', $v))
-            ->orderBy('id');
+        return \App\Support\BillingAccounts::query($this->request)->orderBy('id');
     }
 
     public function headings(): array

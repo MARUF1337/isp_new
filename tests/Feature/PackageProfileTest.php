@@ -278,6 +278,30 @@ class PackageProfileTest extends TestCase
         $this->assertDatabaseHas('packages', ['id' => $plan->id, 'validity_unit' => 'months', 'validity' => 1]);
     }
 
+    public function test_initial_recharge_and_bulk_pending_renewal(): void
+    {
+        $this->travelTo(Carbon::parse('2028-01-31 12:00:00'));
+        $router = $this->offlineRouter();
+        $profile = RouterProfile::create(['router_id'=>$router->id,'name'=>'Plan','type'=>'pppoe']);
+        $plan = Package::create(['name'=>'Five days','router_id'=>$router->id,'router_profile_id'=>$profile->id,
+            'connection_type'=>'pppoe','download_speed'=>1000,'upload_speed'=>1000,'monthly_price'=>500,'validity'=>5,'validity_unit'=>'days']);
+        $this->mock(ProvisioningService::class)->shouldReceive('provisionCustomer')->twice()->andReturn(['ok'=>true]);
+        $base = ['router_id'=>$router->id,'package_id'=>$plan->id,'phone_primary'=>'01700000000'];
+        foreach (['only','new'] as $mode) {
+            $this->post(route('admin.customers.store'),$base+['mode'=>$mode,'pppoe_username'=>$mode,'full_name'=>'Client '.$mode])->assertSessionHasNoErrors();
+        }
+        $this->assertDatabaseCount('payments',1);
+        $this->get(route('admin.customers.index'))->assertOk()->assertSee('Client new')->assertDontSee('Client only');
+        $this->get(route('admin.customers.index',['status'=>'pending']))->assertOk()->assertSee('Client only')->assertDontSee('Client new');
+        $client = Customer::where('pppoe_username','only')->firstOrFail();
+        foreach ([1,2] as $attempt) {
+            $this->post(route('admin.customers.renew-pending'),['ids'=>[$client->id]])->assertRedirect(route('admin.customers.index'));
+        }
+        $this->assertDatabaseCount('payments',2);
+        $this->assertSame('2028-02-29',$client->fresh()->expiration_date->toDateString());
+        $this->get(route('admin.customers.index'))->assertOk()->assertSee('Client only');
+    }
+
     public function test_renewal_uses_the_calendar_month_in_which_the_new_period_starts(): void
     {
         Setting::set('app.timezone', 'Asia/Dhaka');

@@ -2,10 +2,12 @@
 @section('title', 'Add Customer')
 
 @section('content')
-@include('admin.partials._page-header', ['title' => 'Add Customer', 'subtitle' => 'On save, use Activate to provision on the MikroTik router'])
+@php($only = old('mode', request('mode')) === 'only')
+@include('admin.partials._page-header', ['title' => $only ? 'Create Only' : 'Create New Client', 'subtitle' => $only ? 'Save to Pending Accounts for later renewal.' : 'Saving records the first monthly recharge.'])
 
 <form method="POST" action="{{ route('admin.customers.store') }}" class="max-w-4xl space-y-6">
     @csrf
+    <input type="hidden" name="mode" value="{{ $only ? 'only' : 'new' }}">
 
     <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6">
         <h2 class="font-semibold text-gray-900 dark:text-white mb-4">Personal Information</h2>
@@ -122,7 +124,7 @@
             </div>
             <div>
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Expiration Date</label>
-                <input type="date" name="expiration_date" value="{{ old('expiration_date', now()->toDateString()) }}" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+                <output>{{ $only ? 'Set on first renewal' : \App\Models\Package::calendarNow()->addMonthNoOverflow()->toDateString() }}</output>
             </div>
             <div>
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Portal Password (customer login)</label>
@@ -158,9 +160,7 @@
                 <textarea name="notes" rows="2" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">{{ old('notes') }}</textarea>
             </div>
         </div>
-        <label class="mt-4 inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-            <input type="checkbox" name="activate_now" value="1" class="rounded border-gray-300 text-sky-600"> Activate immediately (provision on router now)
-        </label>
+        
     </div>
 
     <div class="flex items-center gap-3">

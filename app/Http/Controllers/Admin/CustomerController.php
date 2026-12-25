@@ -28,48 +28,13 @@ class CustomerController extends Controller
 
     public function index(Request $request)
     {
-        $query = Customer::with(['router', 'package', 'zone', 'reseller']);
         $pending = in_array($request->status, ['pending', 'pending_activation'], true);
-        $query->where('status', $pending ? '=' : '!=', 'pending_activation')
-            ->withMax('payments as last_payment_date', 'payment_date');
-
-        // Tab filters
-        if ($tab = $request->get('tab')) {
-            match ($tab) {
-                'active' => $query->where('status', 'active'),
-                'online' => $query->where('status', 'online'),
-                'expired' => $query->where('status', 'expired'),
-                'suspended' => $query->where('status', 'suspended'),
-                'left' => $query->where('status', 'left'),
-                'due' => $query->where('previous_due', '>', 0),
-                'upcoming' => $query->whereBetween('expiration_date', [today(), today()->addDays(7)]),
-                default => null,
-            };
-        }
-
-        // Search
-        if ($term = $request->get('search')) {
-            $query->where(function ($q) use ($term) {
-                $q->where('full_name', 'like', "%{$term}%")
-                    ->orWhere('customer_id', 'like', "%{$term}%")
-                    ->orWhere('pppoe_username', 'like', "%{$term}%")
-                    ->orWhere('phone_primary', 'like', "%{$term}%");
-            });
-        }
-
-        // Filters
-        foreach (['router_id', 'package_id', 'zone_id', 'reseller_id', 'status'] as $filter) {
-            if ($value = $request->get($filter)) {
-                if ($filter !== 'status' || ! $pending) {
-                    $query->where($filter, $value);
-                }
-            }
-        }
-
+        $query = \App\Support\BillingAccounts::query($request);
         $customers = $query->latest()->paginate(25)->withQueryString();
 
         return view('admin.customers.index', [
             'pending' => $pending,
+            'subZones' => SubZone::orderBy('name')->get(),
             'customers' => $customers,
             'routers' => Router::orderBy('name')->get(),
             'packages' => Package::orderBy('name')->get(),
