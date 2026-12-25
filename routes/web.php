@@ -165,6 +165,13 @@ Route::middleware(['auth', 'installed'])->prefix('admin')->name('admin.')->group
 
     // Notifications
     Route::get('notifications', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::get('notifications/create', [NotificationController::class, 'create'])->name('notifications.create');
+    Route::post('notifications', [NotificationController::class, 'store'])->name('notifications.store');
+    Route::get('notifications/{notification}/edit', [NotificationController::class, 'edit'])->name('notifications.edit');
+    Route::put('notifications/{notification}', [NotificationController::class, 'update'])->name('notifications.update');
+    Route::delete('notifications/{notification}', [NotificationController::class, 'destroy'])->name('notifications.destroy');
+    Route::post('notifications/{notification}/toggle', [NotificationController::class, 'toggle'])->name('notifications.toggle');
+    Route::get('notifications/expiry-settings', [NotificationController::class, 'expirySettings'])->name('notifications.expiry-settings');
     Route::post('notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
     Route::post('notifications/{notification}/read', [NotificationController::class, 'read'])->name('notifications.read');
 });

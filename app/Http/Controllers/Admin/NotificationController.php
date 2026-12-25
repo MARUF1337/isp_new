@@ -10,36 +10,105 @@ class NotificationController extends Controller
 {
     public function index(Request $request)
     {
-        $query = Notification::where('notifiable_id', auth()->id());
+        $query = Notification::query();
 
-        if ($request->get('unread')) {
-            $query->whereNull('read_at');
+        if ($status = $request->input('status')) {
+            $query->where('status', $status);
+        }
+        if ($category = $request->input('category')) {
+            $query->where('category', $category);
+        }
+        if ($priority = $request->input('priority')) {
+            $query->where('priority', $priority);
+        }
+        if ($search = $request->input('search')) {
+            $query->where(function ($q) use ($search) {
+                $q->where('title', 'like', "%{$search}%")
+                  ->orWhere('message', 'like', "%{$search}%");
+            });
         }
 
-        $notifications = $query->latest()->paginate(25)->withQueryString();
+        $notifications = $query->orderByDesc('pinned')->orderByDesc('sort_order')->paginate(20)->withQueryString();
 
-        return view('admin.notifications.index', [
-            'notifications' => $notifications,
-            'unread' => Notification::where('notifiable_id', auth()->id())->whereNull('read_at')->count(),
+        return view('admin.notifications.index', compact('notifications'));
+    }
+
+    public function create()
+    {
+        return view('admin.notifications.create');
+    }
+
+    public function store(Request $request)
+    {
+        $data = $request->validate([
+            'category' => 'required|string|max:255',
+            'title' => 'required|string|max:255',
+            'message' => 'required|string|max:5000',
+            'code' => 'nullable|string|max:100',
+            'priority' => 'required|in:low,normal,high,urgent',
+            'display_type' => 'required|in:popup,alert,card',
+            'status' => 'required|in:active,inactive',
+            'target_audience' => 'required|string|max:100',
+            'start_date' => 'required|date',
+            'end_date' => 'required|date|after:start_date',
+            'dismissible' => 'boolean',
+            'pinned' => 'boolean',
+            'sort_order' => 'nullable|integer|min:0',
         ]);
+
+        $data['dismissible'] = $request->boolean('dismissible');
+        $data['pinned'] = $request->boolean('pinned');
+
+        Notification::create($data);
+
+        return redirect()->route('admin.notifications.index')->with('success', 'Notification created.');
     }
 
-    public function readAll(Request $request)
+    public function edit(Notification $notification)
     {
-        Notification::where('notifiable_id', auth()->id())->whereNull('read_at')->update(['read_at' => now()]);
-
-        if ($request->expectsJson()) {
-            return response()->json(['ok' => true]);
-        }
-
-        return back()->with('success', 'All notifications marked as read.');
+        return view('admin.notifications.edit', compact('notification'));
     }
 
-    public function read(Notification $notification)
+    public function update(Request $request, Notification $notification)
     {
-        abort_unless($notification->notifiable_id === auth()->id(), 403);
-        $notification->markAsRead();
+        $data = $request->validate([
+            'category' => 'required|string|max:255',
+            'title' => 'required|string|max:255',
+            'message' => 'required|string|max:5000',
+            'code' => 'nullable|string|max:100',
+            'priority' => 'required|in:low,normal,high,urgent',
+            'display_type' => 'required|in:popup,alert,card',
+            'status' => 'required|in:active,inactive',
+            'target_audience' => 'required|string|max:100',
+            'start_date' => 'required|date',
+            'end_date' => 'required|date|after:start_date',
+            'dismissible' => 'boolean',
+            'pinned' => 'boolean',
+            'sort_order' => 'nullable|integer|min:0',
+        ]);
 
-        return back();
+        $data['dismissible'] = $request->boolean('dismissible');
+        $data['pinned'] = $request->boolean('pinned');
+
+        $notification->update($data);
+
+        return redirect()->route('admin.notifications.index')->with('success', 'Notification updated.');
+    }
+
+    public function destroy(Notification $notification)
+    {
+        $notification->delete();
+        return redirect()->route('admin.notifications.index')->with('success', 'Notification deleted.');
+    }
+
+    public function toggle(Notification $notification)
+    {
+        $notification->update(['status' => $notification->status === 'active' ? 'inactive' : 'active']);
+        return back()->with('success', 'Notification status updated.');
+    }
+
+    public function expirySettings()
+    {
+        return view('admin.notifications.expiry-settings');
     }
 }

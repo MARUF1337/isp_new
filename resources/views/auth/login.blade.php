@@ -196,10 +196,13 @@
         window.addEventListener('load', renderIcons);
 
         // Theme toggle
-        document.getElementById('themeBtn').addEventListener('click', function () {
-            var isDark = document.documentElement.classList.toggle('dark');
-            try { localStorage.setItem('theme', isDark ? 'dark' : 'light'); } catch (e) {}
-        });
+        var themeBtn = document.getElementById('themeBtn');
+        if (themeBtn) {
+            themeBtn.addEventListener('click', function () {
+                var isDark = document.documentElement.classList.toggle('dark');
+                try { localStorage.setItem('theme', isDark ? 'dark' : 'light'); } catch (e) {}
+            });
+        }
 
         // Password visibility toggle
         var pwd = document.getElementById('password');
