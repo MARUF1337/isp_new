@@ -22,13 +22,17 @@
     ]);
 @endphp
 <style>
-#moreActions {margin:0 0 0 auto;width:min(330px,100vw);height:100dvh;max-height:100dvh;max-width:100vw;padding:0;background:#35404b;color:#bdcbda;font-size:14px}
+#moreActions {position:fixed;inset:0;margin:auto;width:min(330px,94vw);height:fit-content;max-height:90dvh;overflow-y:auto;padding:0;background:#35404b;color:#bdcbda;font-size:14px}
 #moreActions::backdrop {background:#10192366}
 #moreActions button {display:flex;align-items:center;gap:4px;padding:5px 12px;width:100%;text-align:left}
 #moreActions button:hover {background:#ffffff12}
 #moreActions :is(input,select) {width:100%;margin:10px 0;padding:8px;background:#424f5c;color:white;border:1px solid #8091a3;border-radius:4px}
 </style>
-<dialog id="moreActions" aria-labelledby="moreTitle" x-data="{panel:''}" @close="panel=''" @click.self="if ($event.clientX < $el.getBoundingClientRect().left) $el.close()">
+<dialog id="moreActions" aria-labelledby="moreTitle" x-data="{panel:''}" @close="panel=''" @click.self="
+    const rect = $el.getBoundingClientRect();
+    if ($event.clientX < rect.left || $event.clientX > rect.right ||
+        $event.clientY < rect.top || $event.clientY > rect.bottom) $el.close()
+">
     <header class="flex items-center justify-between bg-[#424f5c] p-3">
         <h2 id="moreTitle" class="text-xl font-semibold">More Actions</h2>
         <div><button type="button" aria-label="Close" @click="$el.closest('dialog').close()"><i data-lucide="x" class="w-5 h-5"></i></button></div>
