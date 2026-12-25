@@ -48,27 +48,49 @@
 @endphp
 @push('styles')
 <style>
-.account-fields {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:16px}
-.account-fields label {font-size:11px;text-transform:uppercase;letter-spacing:.04em;font-weight:600;min-width:0}
-.account-fields :is(input,select) {display:block;width:100%;margin-top:5px;border:1px solid #94a3b880;border-radius:7px;padding:8px;background-color:transparent;font-size:13px;height:38px}
-.dark .account-fields :is(input,select) {background-color:#1e293b;color-scheme:dark}
-.account-tools :is(button,summary,a) {display:inline-flex;align-items:center;gap:6px;cursor:pointer;border:1px solid currentColor;border-radius:7px;padding:8px 12px;font-size:13px;font-weight:600}
-.account-tools button:disabled {opacity:.55;cursor:default}
-@media(max-width:1300px){.account-fields{grid-template-columns:repeat(4,minmax(0,1fr))}}
-@media(max-width:800px){.account-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.account-fields {
+    display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); align-items:end;
+    gap:16px clamp(16px,2.8vw,54px); margin:12px -14px 18px; padding:18px 2.5%;
+    background:#f6f8fc; border:1px solid #e2e8f0; border-radius:9px;
+}
+.account-fields label {font-size:12px; text-transform:uppercase; font-weight:500; color:#526477; min-width:0}
+.account-fields :is(input,select,button) {
+    display:block; width:100%; min-width:0; height:35px; margin-top:5px;
+    border:1px solid #46525e; border-radius:6px; padding:0 12px;
+    background-color:#3b4651; color:#e2e8f0; color-scheme:dark; font-size:13px;
+}
+.account-fields select {padding-right:30px; text-overflow:ellipsis}
+.account-fields button {background:#3182ed; border-color:#3182ed; color:white; font-weight:600}
+.account-fields button:hover {background:#2563eb}
+.account-tools :is(button,summary), .account-search a {
+    display:inline-flex; align-items:center; justify-content:center; gap:4px; cursor:pointer;
+    border:1px solid currentColor; border-radius:6px; padding:0 15px; height:38px; font-size:14px;
+}
+.account-tools summary::-webkit-details-marker {display:none}
+.account-tools button:disabled {cursor:not-allowed}
+.account-tools :is(button:enabled,summary):hover {background:color-mix(in srgb,currentColor 10%,transparent)}
+.dark .account-tools :is(summary,[aria-controls]) {color:#4ed6aa}
+.dark .account-tools [value="renew"] {color:#ffc542}
+.dark .account-tools .sms-toggle {color:#46c2e6}
+.account-search {display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding-top:6px; border-top:1px solid #94a3b880; font-size:14px}
+.account-search label {margin-left:auto; display:flex; align-items:center; gap:6px}
+.account-search input {background:transparent; width:min(192px,50vw); height:34px; border:1px solid #94a3b8; border-radius:6px; font-size:14px}
+@media(max-width:1550px){.account-fields{grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px}}
+@media(max-width:1024px){.account-fields{grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px}}
+@media(max-width:375px){.account-fields{grid-template-columns:1fr}}
 </style>
 @endpush
-<section class="mb-4 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4" x-data="{ filters:true, sms:false, count:0 }" @selection.window="count=$event.detail">
+<section class="mb-4 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4" x-data="{ filters:false, sms:false, count:0 }" @selection.window="count=$event.detail">
     <form id="bulkRenew" method="post" action="{{ route($pending ? 'admin.customers.renew-pending' : 'admin.customers.bulk') }}">
         @csrf
         <input type="hidden" name="batch" value="{{ Str::uuid() }}">
         <div class="account-tools flex flex-wrap items-center gap-2">
-            <button type="button" @click="filters=!filters" :aria-expanded="filters" class="text-emerald-600"><i data-lucide="filter" class="w-4 h-4"></i> Filter</button>
-            <button name="action" value="renew" :disabled="!count" class="text-amber-600"><i data-lucide="refresh-cw" class="w-4 h-4"></i> Bulk Renew</button>
+            <button type="button" @click="filters=!filters" aria-controls="account-filters" :aria-expanded="filters" class="text-emerald-600"><i data-lucide="filter" class="w-4 h-4"></i> Filter</button>
+            <button name="action" value="renew" :disabled="!count" class="text-amber-600"><i data-lucide="check-check" class="w-4 h-4"></i> Bulk Renew</button>
             @unless($pending)
-                <button type="button" @click="sms=!sms" class="text-sky-600"><i data-lucide="message-square" class="w-4 h-4"></i> Bulk SMS</button>
+                <button type="button" @click="sms=!sms" class="sms-toggle text-sky-600"><i data-lucide="message-square" class="w-4 h-4"></i> Bulk SMS</button>
                 <details class="relative" @click.outside="$el.open=false">
-                    <summary class="text-emerald-600">More ▾</summary>
+                    <summary class="text-emerald-600">More <i data-lucide="chevron-down" class="w-4 h-4"></i></summary>
                     <div class="absolute z-20 p-2 rounded-lg bg-white dark:bg-gray-800 shadow-lg grid gap-2 w-48">
                         @foreach(['suspend'=>'Suspend','unsuspend'=>'Unsuspend','disable'=>'Disable','mark_left'=>'Mark left'] as $action=>$label)
                             <button name="action" value="{{ $action }}" :disabled="!count">{{ $label }}</button>
@@ -76,8 +98,7 @@
                     </div>
                 </details>
             @endunless
-            <span class="text-xs" x-text="count+' selected'"></span>
-            <a class="ml-auto text-sky-600" href="{{ route('admin.customers.export', request()->query()) }}">Excel</a>
+            <span x-cloak x-show="count" class="text-xs" x-text="count+' selected'"></span>
         </div>
         @unless($pending)
         <div x-show="sms" style="display:none" class="mt-3">
@@ -89,7 +110,7 @@
     </form>
     <form method="get" action="{{ route('admin.customers.index') }}" class="mt-4">
         @if(request('tab'))<input type="hidden" name="tab" value="{{ request('tab') }}">@endif
-        <div class="account-fields" x-show="filters">
+        <div id="account-filters" class="account-fields" x-show="filters" x-cloak x-transition.opacity.duration.150ms>
             @foreach($fields as $key=>[$label,$options])
                 <label>{{ $label }}
                     @if(is_null($options))
@@ -104,11 +125,12 @@
                     @endif
                 </label>
             @endforeach
+            <button type="submit">Search</button>
         </div>
-        <div class="flex gap-3 mt-4 items-center flex-wrap">
-            <input type="search" name="search" value="{{ request('search') }}" placeholder="Name, ID, PPPoE user or phone" class="flex-1 min-w-0 rounded-lg dark:bg-gray-900 text-sm">
-            <button class="rounded-lg px-4 py-2 bg-sky-600 text-white text-sm">Search</button>
-            <a href="{{ route('admin.customers.index', $pending ? ['status'=>'pending'] : []) }}" class="text-sm">Reset</a>
+        <div class="account-search">
+            <a class="text-sky-600" href="{{ route('admin.customers.export', request()->query()) }}">Export Excel</a>
+            <a href="{{ route('admin.customers.index', $pending ? ['status'=>'pending'] : []) }}">Reset</a>
+            <label>Search: <input type="search" name="search" value="{{ request('search') }}" enterkeyhint="search"></label>
         </div>
     </form>
 </section>
