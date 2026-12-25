@@ -7,6 +7,7 @@ use App\Http\Controllers\Admin\RouterController;
 use App\Http\Controllers\Admin\BillingController;
 use App\Http\Controllers\Admin\PaymentGatewayController;
 use App\Http\Controllers\Admin\SettingsController;
+use App\Http\Controllers\Admin\MediaLinkController;
 use App\Http\Controllers\Admin\TransactionController;
 use App\Http\Controllers\Admin\ExpenseController;
 use App\Http\Controllers\Admin\SyncLogController;
@@ -159,6 +160,13 @@ Route::middleware(['auth', 'installed'])->prefix('admin')->name('admin.')->group
     // Settings
     Route::get('settings/{group?}', [SettingsController::class, 'index'])->name('settings.index');
     Route::post('settings', [SettingsController::class, 'save'])->name('settings.save');
+
+    // Media Links (FTP / TV)
+    Route::get('media-links', [MediaLinkController::class, 'index'])->name('media-links.index');
+    Route::post('media-links', [MediaLinkController::class, 'store'])->name('media-links.store');
+    Route::put('media-links/{mediaLink}', [MediaLinkController::class, 'update'])->name('media-links.update');
+    Route::delete('media-links/{mediaLink}', [MediaLinkController::class, 'destroy'])->name('media-links.destroy');
+    Route::post('media-links/{mediaLink}/toggle', [MediaLinkController::class, 'toggle'])->name('media-links.toggle');
 
     // Sync logs
     Route::get('sync-logs', [SyncLogController::class, 'index'])->name('sync-logs.index');
