@@ -28,7 +28,7 @@ class Reseller extends Model
 
     protected $casts = [
         'commission_percentage' => 'decimal:2',
-        'balance' => 'decimal:15,2',
+        'balance' => 'decimal:2',
         'is_active' => 'boolean',
     ];
 

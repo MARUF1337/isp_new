@@ -32,10 +32,10 @@ class Payment extends Model
     ];
 
     protected $casts = [
-        'amount' => 'decimal:12,2',
-        'gateway_charge' => 'decimal:12,2',
-        'net_amount' => 'decimal:12,2',
-        'reseller_commission' => 'decimal:12,2',
+        'amount' => 'decimal:2',
+        'gateway_charge' => 'decimal:2',
+        'net_amount' => 'decimal:2',
+        'reseller_commission' => 'decimal:2',
         'gateway_response' => 'array',
         'payment_date' => 'date',
     ];

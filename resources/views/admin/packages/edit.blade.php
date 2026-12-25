@@ -27,8 +27,24 @@
                 </select>
             </div>
             <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">MikroTik Profile <span class="text-rose-500">*</span></label>
+                <div class="flex gap-2">
+                    <select name="profile_name" id="profileSelect" required
+                        class="flex-1 w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+                        <option value="{{ old('profile_name', $package->routerProfile->name ?? '') }}">
+                            {{ old('profile_name', $package->routerProfile->name ?? 'Select a profile') }}
+                        </option>
+                    </select>
+                    <button type="button" id="fetchBtn" onclick="fetchProfiles()" disabled title="Reload profiles from the router"
+                        class="px-3 rounded-lg border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 text-sm">
+                        <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                    </button>
+                </div>
+                <p id="fetchStatus" class="mt-1 text-xs text-gray-500">Choose a router and connection type - profiles load automatically.</p>
+            </div>
+            <div>
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Connection Type</label>
-                <select name="connection_type" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+                <select name="connection_type" id="protocolSelect" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
                     <option value="pppoe" @selected(old('connection_type', $package->connection_type) === 'pppoe')>PPPoE</option>
                     <option value="hotspot" @selected(old('connection_type', $package->connection_type) === 'hotspot')>Hotspot</option>
                 </select>
@@ -115,4 +131,83 @@
         <a href="{{ route('admin.packages.index') }}" class="text-sm text-gray-500 hover:text-gray-700 dark:hover:text-gray-300">Cancel</a>
     </div>
 </form>
+
+@push('scripts')
+<script>
+const csrf = document.querySelector('meta[name=csrf-token]').content;
+const routerSel = document.querySelector('select[name=router_id]');
+const protocolSel = document.getElementById('protocolSelect');
+const fetchBtn = document.getElementById('fetchBtn');
+const profileSel = document.getElementById('profileSelect');
+const statusEl = document.getElementById('fetchStatus');
+const currentProfile = @json($package->routerProfile->name ?? '');
+let loadedKey = '';
+
+function setStatus(text, tone) {
+    const colors = { error: 'text-rose-500', ok: 'text-emerald-600', busy: 'text-sky-600' };
+    statusEl.className = 'mt-1 text-xs ' + (colors[tone] || 'text-gray-500');
+    statusEl.textContent = text;
+}
+
+function editKey() { return routerSel.value + '|' + protocolSel.value; }
+
+function resetProfiles() {
+    loadedKey = '';
+    profileSel.disabled = false;
+    profileSel.innerHTML = '<option value="">Select a profile</option>';
+    fetchBtn.disabled = !(routerSel.value && protocolSel.value);
+    setStatus('Choose a router and connection type - profiles load automatically.');
+    autoFetch();
+}
+
+function autoFetch() {
+    if (routerSel.value && protocolSel.value && loadedKey !== editKey()) fetchProfiles();
+}
+
+routerSel.addEventListener('change', resetProfiles);
+protocolSel.addEventListener('change', resetProfiles);
+
+async function fetchProfiles() {
+    if (!routerSel.value || !protocolSel.value) return;
+    const k = editKey();
+    fetchBtn.disabled = true;
+    setStatus('Loading profiles from the router...', 'busy');
+
+    try {
+        const res = await fetch('{{ route("admin.packages.fetch-profiles.for", $package) }}', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json' },
+            body: JSON.stringify({ router_id: routerSel.value, connection_type: protocolSel.value })
+        });
+        const data = await res.json();
+
+        if (!data.ok) {
+            setStatus(data.message || 'Could not load profiles from the router.', 'error');
+            return;
+        }
+
+        loadedKey = k;
+        const profiles = data.profiles || [];
+        const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+        profileSel.innerHTML = '<option value="">Select a profile</option>' +
+            profiles.map(p => '<option value="' + esc(p.name) + '">' + esc(p.name) +
+                (p.rate_limit ? ' - ' + esc(p.rate_limit) : '') + '</option>').join('');
+
+        if (profiles.some(p => p.name === currentProfile)) {
+            profileSel.value = currentProfile;
+        }
+
+        setStatus(profiles.length + ' profile(s) loaded.', 'ok');
+    } catch (e) {
+        setStatus('Error: ' + e.message, 'error');
+    }
+
+    fetchBtn.disabled = false;
+}
+
+fetchBtn.disabled = !(routerSel.value && protocolSel.value);
+autoFetch();
+</script>
+@endpush
 @endsection

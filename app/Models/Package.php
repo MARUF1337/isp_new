@@ -38,11 +38,11 @@ class Package extends Model
     ];
 
     protected $casts = [
-        'monthly_price' => 'decimal:12,2',
-        'reseller_price' => 'decimal:12,2',
-        'installation_charge' => 'decimal:12,2',
-        'discount_percentage' => 'decimal:5,2',
-        'vat_percentage' => 'decimal:5,2',
+        'monthly_price' => 'decimal:2',
+        'reseller_price' => 'decimal:2',
+        'installation_charge' => 'decimal:2',
+        'discount_percentage' => 'decimal:2',
+        'vat_percentage' => 'decimal:2',
         'download_speed' => 'integer',
         'upload_speed' => 'integer',
         'validity' => 'integer',

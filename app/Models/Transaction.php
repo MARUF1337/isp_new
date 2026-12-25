@@ -27,9 +27,9 @@ class Transaction extends Model
     ];
 
     protected $casts = [
-        'amount' => 'decimal:12,2',
-        'balance_before' => 'decimal:12,2',
-        'balance_after' => 'decimal:12,2',
+        'amount' => 'decimal:2',
+        'balance_before' => 'decimal:2',
+        'balance_after' => 'decimal:2',
     ];
 
     public function customer(): BelongsTo

@@ -8,7 +8,7 @@ use App\Models\RouterProfile;
 
 /**
  * Provisioning service. STRICT RULES:
- * - Uses ONLY existing MikroTik profiles (never creates profiles/pools).
+ * - Uses MikroTik profiles; a missing plan profile is created once, on demand.
  * - Auth happens directly on MikroTik (no RADIUS anywhere).
  * - Never touches unmanaged users.
  * - Idempotent: duplicate-safe creates/enable/disable.
@@ -29,6 +29,16 @@ class ProvisioningService
         try {
             $api = RouterManager::api($router);
         } catch (MikroTikException $e) {
+            return ['ok' => false, 'queued' => true, 'message' => $e->getMessage()];
+        }
+
+        // The plan's profile may not exist on the router yet — create it now so
+        // the account is created with a working profile and can connect.
+        try {
+            $this->ensureProfileOn($api, $customer->connection_type, $profileName, $this->rateLimitFor($customer->package));
+        } catch (MikroTikException $e) {
+            $api->disconnect();
+
             return ['ok' => false, 'queued' => true, 'message' => $e->getMessage()];
         }
 
@@ -208,11 +218,111 @@ class ProvisioningService
             throw $e;
         }
 
-        $path = $type === 'pppoe' ? '/ppp/profile/print' : '/ip/hotspot/profile/print';
-        $rows = $api->command($path) ?? [];
+        $rows = $this->profileRows($api, $type);
         $api->disconnect();
 
+        return $this->mapProfiles($rows);
+    }
+
+    /**
+     * Make sure the requested profile exists on the router and return it.
+     *
+     * A plan may reference a profile that was never created (new PPPoE plan),
+     * so it is created here — inheriting addressing from an existing profile —
+     * which is what lets the customer actually connect.
+     *
+     * @return array{created: bool, profile: array|null}
+     */
+    public function ensureProfile(Router $router, string $type, string $name, ?string $rateLimit = null): array
+    {
+        $api = RouterManager::api($router);
+
+        try {
+            return $this->ensureProfileOn($api, $type, $name, $rateLimit);
+        } finally {
+            $api->disconnect();
+        }
+    }
+
+    /**
+     * Same as ensureProfile() but reuses an already-open API connection.
+     *
+     * @return array{created: bool, profile: array|null}
+     */
+    public function ensureProfileOn(RouterOsApi $api, string $type, string $name, ?string $rateLimit = null): array
+    {
+        $rows = $this->profileRows($api, $type);
+        $existing = $this->mapProfiles($rows);
+
+        foreach ($existing as $profile) {
+            if ($profile['name'] === $name) {
+                return ['created' => false, 'profile' => $profile];
+            }
+        }
+
+        $path = $type === 'pppoe' ? '/ppp/profile/add' : '/ip/hotspot/profile/add';
+        $attributes = ['=name=' . $name, '=comment=MINJU:plan'];
+
+        if ($rateLimit !== null && $rateLimit !== '') {
+            $attributes[] = '=rate-limit=' . $rateLimit;
+        }
+
+        if ($type === 'pppoe') {
+            // Inherit addressing from an existing profile so PPPoE secrets work.
+            foreach ($existing as $donor) {
+                if (! empty($donor['local_address']) || ! empty($donor['remote_address'])) {
+                    if (! empty($donor['local_address'])) {
+                        $attributes[] = '=local-address=' . $donor['local_address'];
+                    }
+                    if (! empty($donor['remote_address'])) {
+                        $attributes[] = '=remote-address=' . $donor['remote_address'];
+                    }
+                    break;
+                }
+            }
+        }
+
+        $result = $api->command($path, $attributes);
+
+        if (RouterOsApi::isTrap($result)) {
+            throw new MikroTikException(
+                RouterOsApi::trapMessage($result) ?: "MikroTik rejected the profile \"{$name}\"."
+            );
+        }
+
+        return ['created' => true, 'profile' => ['name' => $name, 'raw' => []]];
+    }
+
+    /** Raw profile rows from the router for the given protocol. */
+    protected function profileRows(RouterOsApi $api, string $type): array
+    {
+        $path = $type === 'pppoe' ? '/ppp/profile/print' : '/ip/hotspot/profile/print';
+
+        return $api->command($path) ?? [];
+    }
+
+    /** RouterOS rate-limit string for a plan, e.g. "40M/40M". */
+    public function rateLimitFor(?object $package): ?string
+    {
+        if (! $package || ! $package->download_speed) {
+            return null;
+        }
+
+        $format = static function (int $kbps): string {
+            return rtrim(rtrim(number_format($kbps / 1000, 2, '.', ''), '0'), '.') . 'M';
+        };
+
+        $download = $format((int) $package->download_speed);
+        $upload = $format((int) ($package->upload_speed ?: $package->download_speed));
+
+        return $download . '/' . $upload;
+    }
+
+    /** Normalise raw rows into the shape used by the plan form. */
+    protected function mapProfiles(array $rows): array
+    {
         $profiles = [];
+
         foreach ($rows as $row) {
             if (isset($row['.id']) && ($row['!type'] ?? '') !== '!trap') {
                 $profiles[] = [

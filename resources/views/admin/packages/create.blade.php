@@ -46,8 +46,8 @@
             </div>
         </div>
 
-        {{-- Validity Day + Hour --}}
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {{-- Validity Day + Hour + Unit --}}
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
                 <label class="block text-sm font-medium text-slate-300 mb-1.5">Validity Day <span class="text-rose-400">*</span></label>
                 <input type="number" name="validity" value="{{ old('validity', 30) }}" min="1" required placeholder="Enter Validity Day"
@@ -57,6 +57,14 @@
                 <label class="block text-sm font-medium text-slate-300 mb-1.5">Validity Hour <span class="text-slate-500 text-xs">(optional)</span></label>
                 <input type="number" name="validity_hour" value="{{ old('validity_hour', 0) }}" min="0" max="23" placeholder="0"
                     class="w-full px-4 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-slate-300 mb-1.5">Validity Unit <span class="text-rose-400">*</span></label>
+                <select name="validity_unit" required
+                    class="w-full px-4 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white focus:outline-none focus:border-cyan-500">
+                    <option value="days" @selected(old('validity_unit', 'days') === 'days')>Days</option>
+                    <option value="months" @selected(old('validity_unit') === 'months')>Months</option>
+                </select>
             </div>
         </div>
 
@@ -93,10 +101,17 @@
                         <option value="">Select Server First</option>
                     </select>
                     <button type="button" id="fetchBtn" onclick="fetchProfiles()" disabled
+                        title="Reload profiles from the router"
                         class="px-3 py-2.5 rounded-lg border border-slate-600 text-slate-200 hover:bg-slate-700 text-sm whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed">
                         <i data-lucide="refresh-cw" class="w-4 h-4"></i>
                     </button>
                 </div>
+                <div id="newProfileWrap" class="mt-2 hidden">
+                    <input type="text" id="newProfileName" name="profile_name" disabled
+                        placeholder="New profile name - will be created on the router"
+                        class="w-full px-4 py-2.5 rounded-lg bg-slate-900 border border-cyan-700/60 text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400">
+                </div>
+                <p id="fetchStatus" class="mt-1.5 text-[11px] text-slate-500">Choose a Mikrotik Server and Protocol - profiles load automatically.</p>
             </div>
             <div>
                 <label class="block text-sm font-medium text-slate-300 mb-1.5">Plan Status</label>
@@ -149,12 +164,22 @@
 @push('scripts')
 <script>
 const csrf = document.querySelector('meta[name=csrf-token]').content;
+const pkgForm = document.getElementById('packageForm');
 const routerSel = document.getElementById('routerSelect');
 const protocolSel = document.getElementById('protocolSelect');
 const fetchBtn = document.getElementById('fetchBtn');
+const profileSel = document.getElementById('profileSelect');
+const newWrap = document.getElementById('newProfileWrap');
+const newInput = document.getElementById('newProfileName');
+const statusEl = document.getElementById('fetchStatus');
 const speedInput = document.getElementById('speedMbps');
 const dlHidden = document.getElementById('downloadSpeed');
 const ulHidden = document.getElementById('uploadSpeed');
+const oldProfile = @json(old('profile_name', ''));
+
+const NEW_PROFILE = '__new__';
+const NEW_LABEL = 'Create new profile on the router...';
+let loadedKey = '';
 
 // Speed Mbps -> Kbps conversion
 speedInput.addEventListener('input', function () {
@@ -163,40 +188,164 @@ speedInput.addEventListener('input', function () {
     ulHidden.value = kbps;
 });
 
-// Enable fetch when both server + protocol selected
+function setStatus(text, tone) {
+    const colors = { error: 'text-rose-400', ok: 'text-emerald-400', busy: 'text-cyan-400' };
+    statusEl.className = 'mt-1.5 text-[11px] ' + (colors[tone] || 'text-slate-500');
+    statusEl.textContent = text;
+}
+
+function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function selectionKey() {
+    return routerSel.value + '|' + protocolSel.value;
+}
+
 function updateFetchBtn() {
     fetchBtn.disabled = !(routerSel.value && protocolSel.value);
 }
-routerSel.addEventListener('change', () => { updateFetchBtn(); resetProfiles(); });
-protocolSel.addEventListener('change', () => { updateFetchBtn(); resetProfiles(); });
 
-function resetProfiles() {
-    const sel = document.getElementById('profileSelect');
-    sel.innerHTML = '<option value="">Select Server First</option>';
+function hideNewProfile() {
+    newWrap.classList.add('hidden');
+    newInput.disabled = true;
+    newInput.value = '';
+}
+
+function resetProfiles(message) {
+    loadedKey = '';
+    profileSel.disabled = false;
+    profileSel.innerHTML = '<option value="">Select a profile</option>';
+    hideNewProfile();
+    updateFetchBtn();
+    if (message) setStatus(message);
+}
+
+function autoFetch() {
+    if (routerSel.value && protocolSel.value && loadedKey !== selectionKey()) {
+        fetchProfiles();
+    }
+}
+
+routerSel.addEventListener('change', () => {
+    resetProfiles(routerSel.value ? 'Loading profiles...' : 'Choose a Mikrotik Server first.');
+    autoFetch();
+});
+
+protocolSel.addEventListener('change', () => {
+    resetProfiles(protocolSel.value ? 'Loading profiles...' : 'Choose a Protocol first.');
+    autoFetch();
+});
+
+profileSel.addEventListener('change', () => {
+    if (profileSel.value === NEW_PROFILE) {
+        newWrap.classList.remove('hidden');
+        newInput.disabled = false;
+        setStatus('Type the new profile name. It will be created on the router when you save.', 'busy');
+        newInput.focus();
+    } else {
+        hideNewProfile();
+        setStatus(profileSel.value ? 'Profile ready - save to map this plan to it.' : '');
+    }
+});
+
+// Keep whatever the user had picked while the fetch was in flight
+// (a fast "Create new profile" click must not be lost when it resolves).
+function keepPrevSelection(prev) {
+    if (!prev) return;
+    if (prev === NEW_PROFILE) {
+        profileSel.value = NEW_PROFILE;
+        newWrap.classList.remove('hidden');
+        newInput.disabled = false;
+        return;
+    }
+    if (profileSel.querySelector('option[value="' + CSS.escape(prev) + '"]')) {
+        profileSel.value = prev;
+    }
 }
 
 async function fetchProfiles() {
-    const status = document.getElementById('fetchStatus');
+    if (!routerSel.value || !protocolSel.value) return;
+
+    const key = selectionKey();
+    const label = routerSel.options[routerSel.selectedIndex].text;
+    const prev = profileSel.value;
     fetchBtn.disabled = true;
+    setStatus('Loading profiles from ' + label + ' (' + protocolSel.value.toUpperCase() + ')...', 'busy');
+
     try {
-        const res = await fetch('{{ url("admin/packages") }}/fetch-profiles', {
+        const res = await fetch('{{ route("admin.packages.fetch-profiles") }}', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json' },
             body: JSON.stringify({ router_id: routerSel.value, connection_type: protocolSel.value })
         });
         const data = await res.json();
+
         if (!data.ok) {
-            alert(data.message || 'Failed to fetch profiles');
+            setStatus(data.message || 'Could not load profiles from the router.', 'error');
+            profileSel.innerHTML = '<option value="">Could not load profiles</option>' +
+                '<option value="' + NEW_PROFILE + '">' + NEW_LABEL + '</option>';
+            keepPrevSelection(prev);
+            updateFetchBtn();
             return;
         }
-        const sel = document.getElementById('profileSelect');
-        sel.innerHTML = '<option value="">Select Profile</option>' +
-            data.profiles.map(p => `<option value="${p.name}">${p.name}${p['rate-limit'] ? ' (' + p['rate-limit'] + ')' : ''}</option>`).join('');
+
+        loadedKey = key;
+        const profiles = data.profiles || [];
+
+        if (!profiles.length) {
+            profileSel.innerHTML = '<option value="">No profile on this router yet</option>' +
+                '<option value="' + NEW_PROFILE + '">' + NEW_LABEL + '</option>';
+            setStatus('No ' + protocolSel.value.toUpperCase() + ' profile found on ' + label +
+                '. Choose "Create new profile" and save - it will be created automatically.', 'error');
+            keepPrevSelection(prev);
+            updateFetchBtn();
+            return;
+        }
+
+        profileSel.innerHTML = '<option value="">Select a profile</option>' +
+            profiles.map(p => '<option value="' + escapeHtml(p.name) + '">' + escapeHtml(p.name) +
+                (p.rate_limit ? ' - ' + escapeHtml(p.rate_limit) : '') + '</option>').join('') +
+            '<option value="' + NEW_PROFILE + '">' + NEW_LABEL + '</option>';
+
+        // Restore the value from a failed validation round-trip, if any.
+        if (oldProfile && profileSel.querySelector('option[value="' + CSS.escape(oldProfile) + '"]')) {
+            profileSel.value = oldProfile;
+            setStatus(profiles.length + ' profile(s) loaded from ' + label + '.', 'ok');
+            updateFetchBtn();
+            return;
+        }
+
+        keepPrevSelection(prev);
+        setStatus(profiles.length + ' profile(s) loaded from ' + label + '.', 'ok');
     } catch (e) {
-        alert('Error: ' + e.message);
+        setStatus('Error: ' + e.message, 'error');
     }
-    fetchBtn.disabled = false;
+
+    updateFetchBtn();
 }
+
+// Send exactly one profile_name: either the select or the new-profile text box.
+pkgForm.addEventListener('submit', function (e) {
+    if (profileSel.value === NEW_PROFILE) {
+        if (!newInput.value.trim()) {
+            e.preventDefault();
+            setStatus('Type a name for the new profile.', 'error');
+            newInput.focus();
+            return;
+        }
+        profileSel.disabled = true;
+    } else {
+        newInput.disabled = true;
+    }
+});
+
+pkgForm.addEventListener('reset', () => {
+    setTimeout(() => resetProfiles('Choose a Mikrotik Server and Protocol - profiles load automatically.'), 0);
+});
+
+updateFetchBtn();
+autoFetch();
 </script>
 @endpush
 @endsection

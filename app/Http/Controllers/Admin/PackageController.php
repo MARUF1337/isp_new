@@ -132,33 +132,61 @@ class PackageController extends Controller
 
         $data = $this->validated($request);
 
-        // Verify the profile actually exists on the router
-        try {
-            $router = Router::findOrFail($data['router_id']);
-            $profiles = $this->mikrotik->fetchProfiles($router, $data['connection_type']);
-        } catch (MikroTikException $e) {
-            return back()->withInput()->withErrors(['router_id' => $e->getMessage()]);
+        $profileName = trim((string) $request->input('profile_name', ''));
+        if ($profileName === '') {
+            return back()->withInput()->withErrors([
+                'profile_name' => 'Select a MikroTik profile, or choose "Create new profile" and type a name.',
+            ]);
         }
 
-        $profileName = $request->input('profile_name');
-        $match = collect($profiles)->firstWhere('name', $profileName);
+        $router = Router::findOrFail($data['router_id']);
+        $rateLimit = $this->mikrotik->rateLimitFor((object) [
+            'download_speed' => $data['download_speed'],
+            'upload_speed' => $data['upload_speed'],
+        ]);
 
-        if (!$match) {
-            return back()->withInput()->withErrors([
-                'profile_name' => 'The selected profile no longer exists on the router. Refresh the profile list and choose again.',
-            ]);
+        // Read the profiles currently on the router (connection may fail).
+        $profiles = [];
+        $routerError = null;
+
+        try {
+            $profiles = $this->mikrotik->fetchProfiles($router, $data['connection_type']);
+        } catch (MikroTikException $e) {
+            $routerError = $e->getMessage();
+        }
+
+        $match = collect($profiles)->firstWhere('name', $profileName);
+        $createdOnRouter = false;
+
+        // Profile not on the router yet -> create it so PPPoE customers connect.
+        if (! $match && $routerError === null) {
+            try {
+                $this->mikrotik->ensureProfile($router, $data['connection_type'], $profileName, $rateLimit);
+                $createdOnRouter = true;
+            } catch (MikroTikException $e) {
+                $routerError = $e->getMessage();
+            }
         }
 
         // Keep local router_profiles table in sync
         $routerProfile = RouterProfile::updateOrCreate(
             ['router_id' => $router->id, 'name' => $profileName, 'type' => $data['connection_type']],
-            ['attributes' => $match['raw'], 'is_managed' => true]
+            ['attributes' => $match['raw'] ?? null, 'is_managed' => $match !== null || $createdOnRouter]
         );
 
         $data['router_profile_id'] = $routerProfile->id;
         Package::create($data);
 
-        return redirect()->route('admin.packages.index')->with('success', 'Package created and mapped to existing MikroTik profile.');
+        if ($createdOnRouter) {
+            $message = "Plan created. MikroTik profile \"{$profileName}\" was created on {$router->name} — customers on this plan will connect.";
+        } elseif ($routerError !== null) {
+            $message = "Plan created, but {$router->name} could not be reached: {$routerError} "
+                ."The profile \"{$profileName}\" will be created on the router as soon as it is online and a customer is provisioned.";
+        } else {
+            $message = 'Package created and mapped to the existing MikroTik profile.';
+        }
+
+        return redirect()->route('admin.packages.index')->with('success', $message);
     }
 
     public function show(Package $package)
@@ -180,6 +208,46 @@ class PackageController extends Controller
     public function update(Request $request, Package $package)
     {
         $data = $this->validated($request, $package->id);
+
+        // Optional remap to another profile (created on the router when missing).
+        $profileName = trim((string) $request->input('profile_name', ''));
+
+        if ($profileName !== '' && $profileName !== ($package->routerProfile->name ?? '')) {
+            $router = Router::findOrFail($data['router_id']);
+            $rateLimit = $this->mikrotik->rateLimitFor((object) [
+                'download_speed' => $data['download_speed'],
+                'upload_speed' => $data['upload_speed'],
+            ]);
+
+            $profiles = [];
+            $routerError = null;
+
+            try {
+                $profiles = $this->mikrotik->fetchProfiles($router, $data['connection_type']);
+            } catch (MikroTikException $e) {
+                $routerError = $e->getMessage();
+            }
+
+            $match = collect($profiles)->firstWhere('name', $profileName);
+            $createdOnRouter = false;
+
+            if (! $match && $routerError === null) {
+                try {
+                    $this->mikrotik->ensureProfile($router, $data['connection_type'], $profileName, $rateLimit);
+                    $createdOnRouter = true;
+                } catch (MikroTikException $e) {
+                    $routerError = $e->getMessage();
+                }
+            }
+
+            $routerProfile = RouterProfile::updateOrCreate(
+                ['router_id' => $router->id, 'name' => $profileName, 'type' => $data['connection_type']],
+                ['attributes' => $match['raw'] ?? null, 'is_managed' => $match !== null || $createdOnRouter]
+            );
+
+            $data['router_profile_id'] = $routerProfile->id;
+        }
+
         $package->update($data);
 
         return redirect()->route('admin.packages.index')->with('success', 'Package updated.');

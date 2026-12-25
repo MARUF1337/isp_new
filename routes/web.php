@@ -80,7 +80,8 @@ Route::middleware(['auth', 'installed'])->prefix('admin')->name('admin.')->group
     Route::get('routers/{router}/logs', [RouterController::class, 'logs'])->name('routers.logs');
 
     // Packages (mandatory workflow: router -> type -> fetched profiles -> map)
-    Route::get('packages/{package}/fetch-profiles', [PackageController::class, 'fetchProfiles'])->name('packages.fetch-profiles');
+    Route::post('packages/fetch-profiles', [PackageController::class, 'fetchProfiles'])->name('packages.fetch-profiles');
+    Route::post('packages/{package}/fetch-profiles', [PackageController::class, 'fetchProfiles'])->name('packages.fetch-profiles.for');
     Route::resource('packages', PackageController::class);
     Route::post('packages/{package}/toggle', [PackageController::class, 'toggle'])->name('packages.toggle');
 

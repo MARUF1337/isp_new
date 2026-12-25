@@ -29,8 +29,8 @@ class OnuDevice extends Model
     ];
 
     protected $casts = [
-        'rx_power' => 'decimal:6,2',
-        'tx_power' => 'decimal:6,2',
+        'rx_power' => 'decimal:2',
+        'tx_power' => 'decimal:2',
         'distance' => 'integer',
         'is_online' => 'boolean',
         'last_online_at' => 'datetime',

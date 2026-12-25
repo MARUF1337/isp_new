@@ -60,11 +60,11 @@ class Customer extends Model
     ];
 
     protected $casts = [
-        'monthly_bill' => 'decimal:12,2',
-        'installation_charge' => 'decimal:12,2',
-        'discount_amount' => 'decimal:12,2',
-        'previous_due' => 'decimal:12,2',
-        'advance_balance' => 'decimal:12,2',
+        'monthly_bill' => 'decimal:2',
+        'installation_charge' => 'decimal:2',
+        'discount_amount' => 'decimal:2',
+        'previous_due' => 'decimal:2',
+        'advance_balance' => 'decimal:2',
         'documents' => 'array',
         'registration_date' => 'date',
         'activation_date' => 'date',

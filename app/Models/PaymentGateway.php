@@ -23,8 +23,8 @@ class PaymentGateway extends Model
 
     protected $casts = [
         'config' => 'array',
-        'gateway_charge_percentage' => 'decimal:5,2',
-        'gateway_charge_fixed' => 'decimal:12,2',
+        'gateway_charge_percentage' => 'decimal:2',
+        'gateway_charge_fixed' => 'decimal:2',
         'is_sandbox' => 'boolean',
         'is_enabled' => 'boolean',
         'auto_renew' => 'boolean',

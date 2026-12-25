@@ -35,14 +35,14 @@ class Invoice extends Model
     ];
 
     protected $casts = [
-        'monthly_price' => 'decimal:12,2',
-        'discount_amount' => 'decimal:12,2',
-        'vat_amount' => 'decimal:12,2',
-        'installation_charge' => 'decimal:12,2',
-        'previous_due' => 'decimal:12,2',
-        'total_amount' => 'decimal:12,2',
-        'paid_amount' => 'decimal:12,2',
-        'due_amount' => 'decimal:12,2',
+        'monthly_price' => 'decimal:2',
+        'discount_amount' => 'decimal:2',
+        'vat_amount' => 'decimal:2',
+        'installation_charge' => 'decimal:2',
+        'previous_due' => 'decimal:2',
+        'total_amount' => 'decimal:2',
+        'paid_amount' => 'decimal:2',
+        'due_amount' => 'decimal:2',
         'billing_period_start' => 'date',
         'billing_period_end' => 'date',
         'due_date' => 'date',
