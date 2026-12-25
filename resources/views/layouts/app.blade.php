@@ -325,7 +325,7 @@
                     <div class="relative">
                         <button @click="showNotifications = !showNotifications" class="relative p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700" aria-label="Notifications">
                             <i data-lucide="bell" class="w-5 h-5"></i>
-                            <span class="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-white text-xs rounded-full flex items-center justify-center">{{ auth()->check() ? \App\Models\Notification::where('notifiable_id', auth()->id())->whereNull('read_at')->count() : 0 }}</span>
+                            <span class="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-white text-xs rounded-full flex items-center justify-center">{{ auth()->check() ? \Illuminate\Notifications\DatabaseNotification::where('notifiable_id', auth()->id())->whereNull('read_at')->count() : 0 }}</span>
                         </button>
                         
                         <div x-cloak x-show="showNotifications" @click.outside="showNotifications = false"
@@ -342,7 +342,7 @@
                                 <button @click="markAllRead" class="text-xs text-primary-600 hover:underline">Mark all read</button>
                             </div>
                             <div class="max-h-96 overflow-y-auto">
-                                @foreach(auth()->check() ? \App\Models\Notification::where('notifiable_id', auth()->id())->whereNull('read_at')->latest()->limit(10)->get() : collect() as $notif)
+                                @foreach(auth()->check() ? \Illuminate\Notifications\DatabaseNotification::where('notifiable_id', auth()->id())->whereNull('read_at')->latest()->limit(10)->get() : collect() as $notif)
                                     <a href="#" class="block px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-700">
                                         <p class="text-sm font-medium">{{ $notif->data['title'] ?? 'Notification' }}</p>
                                         <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">{{ $notif->data['message'] ?? '' }}</p>

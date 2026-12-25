@@ -5,11 +5,40 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Notification;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 
 class NotificationController extends Controller
 {
+    /** Self-healing: create broadcast_notifications on environments where migrations were not run. */
+    private static function ensureTable(): void
+    {
+        if (Schema::hasTable('broadcast_notifications')) {
+            return;
+        }
+
+        Schema::create('broadcast_notifications', function ($table) {
+            $table->id();
+            $table->string('category')->default('general');
+            $table->string('title');
+            $table->text('message');
+            $table->string('code')->nullable();
+            $table->string('priority')->default('normal');
+            $table->string('display_type')->default('popup');
+            $table->string('status')->default('active');
+            $table->string('target_audience')->default('all');
+            $table->timestamp('start_date')->nullable();
+            $table->timestamp('end_date')->nullable();
+            $table->boolean('dismissible')->default(true);
+            $table->boolean('pinned')->default(false);
+            $table->integer('sort_order')->default(0);
+            $table->timestamps();
+            $table->softDeletes();
+        });
+    }
+
     public function index(Request $request)
     {
+        self::ensureTable();
         $query = Notification::query();
 
         if ($status = $request->input('status')) {

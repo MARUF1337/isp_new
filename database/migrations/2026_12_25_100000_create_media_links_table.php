@@ -8,6 +8,10 @@ return new class extends Migration
 {
     public function up(): void
     {
+        if (Schema::hasTable('media_links')) {
+            return;
+        }
+
         Schema::create('media_links', function (Blueprint $table) {
             $table->id();
             $table->enum('type', ['ftp', 'tv'])->default('ftp');
