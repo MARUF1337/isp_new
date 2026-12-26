@@ -43,7 +43,7 @@
                 <tr><th class="text-left px-4 py-2.5">Description</th><th class="text-right px-4 py-2.5">Amount</th></tr>
             </thead>
             <tbody class="divide-y divide-gray-100">
-                <tr><td class="px-4 py-2.5">{{ $invoice->package->name }} — {{ $invoice->package ? number_format($invoice->package->download_speed / 1000, 0) . '/' . number_format($invoice->package->upload_speed / 1000, 0) . ' Mbps' : '' }}</td><td class="px-4 py-2.5 text-right">৳{{ number_format($invoice->monthly_price, 2) }}</td></tr>
+                <tr><td class="px-4 py-2.5">@if($invoice->notes === 'Advance recharge') Advance recharge @else {{ $invoice->package->name }} — {{ $invoice->package ? number_format($invoice->package->download_speed / 1000, 0) . '/' . number_format($invoice->package->upload_speed / 1000, 0) . ' Mbps' : '' }} @endif</td><td class="px-4 py-2.5 text-right">৳{{ number_format($invoice->monthly_price, 2) }}</td></tr>
                 @if($invoice->discount_amount > 0)<tr><td class="px-4 py-2.5">Discount</td><td class="px-4 py-2.5 text-right text-emerald-600">− ৳{{ number_format($invoice->discount_amount, 2) }}</td></tr>@endif
                 @if($invoice->vat_amount > 0)<tr><td class="px-4 py-2.5">VAT</td><td class="px-4 py-2.5 text-right">৳{{ number_format($invoice->vat_amount, 2) }}</td></tr>@endif
                 @if($invoice->installation_charge > 0)<tr><td class="px-4 py-2.5">Installation</td><td class="px-4 py-2.5 text-right">৳{{ number_format($invoice->installation_charge, 2) }}</td></tr>@endif

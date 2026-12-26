@@ -125,8 +125,12 @@ Route::middleware(['auth', 'installed', \App\Http\Middleware\OperatorSession::cl
     Route::post('customers/{customer}/suspend', [CustomerController::class, 'suspend'])->name('customers.suspend');
     Route::post('customers/{customer}/unsuspend', [CustomerController::class, 'unsuspend'])->name('customers.unsuspend');
     Route::post('customers/{customer}/disable', [CustomerController::class, 'disable'])->name('customers.disable');
+    Route::patch('customers/{customer}/location', [CustomerController::class, 'updateLocation'])->name('customers.location');
     Route::post('customers/{customer}/renew', [CustomerController::class, 'renew'])->name('customers.renew');
     Route::post('customers/{customer}/recharge', [CustomerController::class, 'recharge'])->name('customers.recharge');
+    Route::get('customers/{customer}/traffic', [CustomerController::class, 'traffic'])->middleware('throttle:90,1')->name('customers.traffic');
+    Route::get('customers/{customer}/mac', [CustomerController::class, 'mac'])->name('customers.mac');
+    Route::post('customers/{customer}/mac/{action}', [CustomerController::class, 'mac'])->whereIn('action', ['bind','unbind'])->name('customers.mac-change');
     Route::post('customers/{customer}/disconnect', [CustomerController::class, 'disconnect'])->name('customers.disconnect');
     Route::post('customers/{customer}/change-package', [CustomerController::class, 'changePackage'])->name('customers.change-package');
     Route::post('customers/{customer}/change-password', [CustomerController::class, 'changePassword'])->name('customers.change-password');

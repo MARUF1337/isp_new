@@ -13,6 +13,7 @@ class Invoice extends Model
 
     protected $fillable = [
         'invoice_number',
+        'service_expires_at',
         'customer_id',
         'package_id',
         'billing_period_start',
@@ -35,6 +36,7 @@ class Invoice extends Model
     ];
 
     protected $casts = [
+        'service_expires_at' => 'datetime',
         'monthly_price' => 'decimal:2',
         'discount_amount' => 'decimal:2',
         'vat_amount' => 'decimal:2',

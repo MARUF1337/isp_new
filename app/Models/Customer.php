@@ -201,6 +201,9 @@ class Customer extends Model
 
     public function hasExpiredAt(\Carbon\CarbonInterface $now): bool
     {
+        if ($this->status === 'suspended') {
+            return true;
+        }
         $date = $this->expiration_date?->toDateString();
 
         return $date && ($date < $now->toDateString() || ($date === $now->toDateString()
@@ -229,6 +232,12 @@ class Customer extends Model
 
     public function formattedExpiry(string $format): ?string
     {
+        if ($this->status === 'suspended' && $this->suspended_at) {
+            $at = \Carbon\CarbonImmutable::parse($this->suspended_at);
+            if (!$this->expiration_date || $this->expiration_date->toDateString().' '.($this->expiration_time ?: '23:59:59') > $this->suspended_at) {
+                return $at->format($format.' H:i');
+            }
+        }
         return $this->expiration_date?->format($format)
             . ($this->expiration_time ? ' '.substr($this->expiration_time, 0, 5) : '');
     }

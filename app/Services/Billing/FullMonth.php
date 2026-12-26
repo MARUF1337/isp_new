@@ -43,7 +43,7 @@ class FullMonth
             'use_advance' => $advance,
             'payment_method' => $advance ? 'other' : $source,
             'gateway_transaction_id' => $reference,
-            'notes' => $advance ? 'Full Month from customer advance balance' : 'Full Month',
+            'notes' => $advance ? 'Full Month from customer advance balance' : ($source === 'cash' ? 'Bulk Renew' : 'Online Renew'),
         ], $customer->status === 'pending_activation', $quote['next']);
     }
 }

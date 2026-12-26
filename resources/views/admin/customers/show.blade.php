@@ -3,7 +3,8 @@
 
 @section('content')
 @include('admin.customers._information')
-<details id="client-history" class="mt-4">
+@include('admin.customers._location')
+<details id="client-history" @if(request()->hasAny(['invoice_page','entries','invoice_search'])) open @endif class="mt-4">
     <summary class="cursor-pointer py-2">Invoices, payments, sessions & transactions</summary>
         <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden">
             <div class="border-b border-gray-200 dark:border-gray-700 px-4 pt-3">
@@ -16,29 +17,8 @@
             </div>
 
             <div id="tab-invoices" class="tabpane">
-                @if($invoices->isEmpty())
-                    @include('admin.partials._empty', ['message' => 'No invoices yet'])
-                @else
-                    <table class="w-full text-sm">
-                        <thead class="bg-gray-50 dark:bg-gray-700/50 text-gray-500"><tr>
-                            <th class="text-left px-4 py-2.5 font-medium">Invoice</th><th class="text-left px-4 py-2.5 font-medium">Period</th>
-                            <th class="text-left px-4 py-2.5 font-medium">Total</th><th class="text-left px-4 py-2.5 font-medium">Due</th><th class="text-left px-4 py-2.5 font-medium">Status</th>
-                        </tr></thead>
-                        <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
-                            @foreach($invoices as $invoice)
-                                <tr class="hover:bg-gray-50 dark:hover:bg-gray-700/30">
-                                    <td class="px-4 py-2.5"><a href="{{ route('admin.invoices.show', $invoice) }}" class="text-sky-600 hover:underline">{{ $invoice->invoice_number }}</a></td>
-                                    <td class="px-4 py-2.5 text-xs">{{ $invoice->billing_period_start?->format('d M') }} – {{ $invoice->billing_period_end?->format('d M Y') }}</td>
-                                    <td class="px-4 py-2.5">৳{{ number_format($invoice->total_amount, 2) }}</td>
-                                    <td class="px-4 py-2.5">{{ $invoice->due_amount > 0 ? '৳' . number_format($invoice->due_amount, 2) : '—' }}</td>
-                                    <td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded text-xs">{{ $invoice->status }}</span></td>
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
-                @endif
+                @include('admin.customers._invoices')
             </div>
-
             <div id="tab-payments" class="tabpane hidden">
                 @if($payments->isEmpty())
                     @include('admin.partials._empty', ['message' => 'No payments yet'])
@@ -128,7 +108,7 @@
                 <div>
                     <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Method</label>
                     <select name="payment_method" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
-                        @foreach(['cash', 'bkash', 'nagad', 'rocket', 'bank', 'online'] as $m)<option value="{{ $m }}">{{ ucfirst($m) }}</option>@endforeach
+                        @foreach(['cash', 'bkash', 'nagad', 'rocket', 'bank_transfer', 'other'] as $m)<option value="{{ $m }}">{{ ucfirst($m) }}</option>@endforeach
                     </select>
                 </div>
                 <div>
@@ -163,7 +143,7 @@
             <div>
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Method</label>
                 <select name="payment_method" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
-                    @foreach(['cash', 'bkash', 'nagad', 'rocket', 'bank', 'online'] as $m)<option value="{{ $m }}">{{ ucfirst($m) }}</option>@endforeach
+                    @foreach(['cash', 'bkash', 'nagad', 'rocket', 'bank_transfer', 'other'] as $m)<option value="{{ $m }}">{{ ucfirst($m) }}</option>@endforeach
                 </select>
             </div>
             <div class="flex gap-2 pt-2">

@@ -26,7 +26,7 @@
     <div>Phone: {{ $invoice->customer->phone_primary }}</div>
     <hr>
     <table>
-        <tr><td>{{ $invoice->package->name }} ({{ $invoice->billing_period_start?->format('d/m') }}-{{ $invoice->billing_period_end?->format('d/m') }})</td><td class="right">৳{{ number_format($invoice->monthly_price, 2) }}</td></tr>
+        <tr><td>@if($invoice->notes === 'Advance recharge') Advance recharge @else {{ $invoice->package->name }} ({{ $invoice->billing_period_start?->format('d/m') }}-{{ $invoice->billing_period_end?->format('d/m') }}) @endif</td><td class="right">৳{{ number_format($invoice->monthly_price, 2) }}</td></tr>
         @if($invoice->discount_amount > 0)<tr><td>Discount</td><td class="right">-৳{{ number_format($invoice->discount_amount, 2) }}</td></tr>@endif
         @if($invoice->vat_amount > 0)<tr><td>VAT</td><td class="right">৳{{ number_format($invoice->vat_amount, 2) }}</td></tr>@endif
         @if($invoice->installation_charge > 0)<tr><td>Installation</td><td class="right">৳{{ number_format($invoice->installation_charge, 2) }}</td></tr>@endif

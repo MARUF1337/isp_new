@@ -128,6 +128,117 @@ class PackageProfileTest extends TestCase
         $this->assertEquals(340,$user->fresh()->balance);
     }
 
+    public function test_suspend_and_restore_preserve_subscription_and_filter_membership(): void
+    {
+        $client = $this->monthlyClient();
+        $client->update(['status'=>'offline','expiration_date'=>'2028-02-12','expiration_time'=>'08:30:00']);
+        auth()->user()->assignRole(\Spatie\Permission\Models\Role::findOrCreate('super-admin'));
+        $router = $this->mock(ProvisioningService::class);
+        foreach (['disableCustomer','disconnectSession','enableCustomer'] as $operation) {
+            $router->shouldReceive($operation)->once()->andReturn(['ok'=>true]);
+        }
+        $this->post(route('admin.customers.suspend',$client))->assertSessionHas('success');
+        $this->assertTrue($client->refresh()->is_expired);
+        $this->assertSame('31-01-2028 14:37',$client->formattedExpiry('d-m-Y'));
+        $this->get(route('admin.customers.show',$client))->assertOk()->assertSee('Expired (Suspended)')
+            ->assertSee('>Restore</button>',false)->assertDontSee('>Suspend</button>',false);
+        foreach ([[], ['status'=>'suspended']] as $filter) {
+            $this->get(route('admin.customers.index',$filter))->assertOk()->assertSee('Monthly Client');
+        }
+        $this->post(route('admin.customers.suspend',$client))->assertStatus(409);
+        $this->post(route('admin.customers.unsuspend',$client))->assertSessionHas('success');
+        $this->assertSame('offline',$client->refresh()->status);
+        $this->assertFalse($client->is_expired);
+        $this->assertSame('12-02-2028 08:30',$client->formattedExpiry('d-m-Y'));
+        $this->get(route('admin.customers.index',['status'=>'suspended']))->assertDontSee('Monthly Client');
+        $this->get(route('admin.customers.show',$client))->assertSee('>Suspend</button>',false)->assertDontSee('>Restore</button>',false);
+    }
+
+    public function test_restore_does_not_enable_a_subscription_that_expired_during_suspension(): void
+    {
+        $client = $this->monthlyClient();
+        $client->update(['status'=>'active','expiration_date'=>'2028-02-01']);
+        auth()->user()->assignRole(\Spatie\Permission\Models\Role::findOrCreate('super-admin'));
+        $router = $this->mock(ProvisioningService::class);
+        $router->shouldReceive('disableCustomer','disconnectSession')->andReturn(['ok'=>true]);
+        $router->shouldNotReceive('enableCustomer');
+        $this->post(route('admin.customers.suspend',$client))->assertSessionHas('success');
+        $this->travel(3)->days();
+        $this->post(route('admin.customers.unsuspend',$client))->assertSessionHas('success');
+        $this->assertSame('expired',$client->fresh()->status);
+    }
+
+    public function test_live_traffic_mac_lock_and_disconnect_are_scoped_to_the_ppp_user(): void
+    {
+        $client = $this->monthlyClient();
+        $client->update(['pppoe_username'=>'alice','status'=>'active','expiration_date'=>'2028-02-29']);
+        $api = \Mockery::mock(\App\Services\MikroTik\RouterOsApi::class);
+        $connection = \Mockery::mock(\App\Services\MikroTik\ClientConnection::class)
+            ->makePartial()->shouldAllowMockingProtectedMethods();
+        $connection->shouldReceive('connect')->andReturn($api);
+        $this->app->instance(\App\Services\MikroTik\ClientConnection::class, $connection);
+        $api->shouldReceive('disconnect')->times(7);
+        $mac = 'AA:BB:CC:11:22:33';
+        $session = ['.id'=>'*1','name'=>'alice','caller-id'=>$mac,'bytes'=>'50000/7000'];
+        $other = ['.id'=>'*2','name'=>'bob','bytes'=>'1000/2000'];
+        $api->shouldReceive('command')->with('/ppp/active/print',['=stats='],['?name=alice'])->twice()
+            ->andReturn([$session,$other], [['!type'=>'!done']]);
+        $this->getJson(route('admin.customers.traffic',$client))->assertOk()
+            ->assertJson(['download'=>50000,'upload'=>7000,'online'=>true]);
+        $this->getJson(route('admin.customers.traffic',$client))->assertOk()->assertJson(['online'=>false]);
+        $secret = ['.id'=>'*3','name'=>'alice','comment'=>'MINJU:'.$client->customer_id];
+        $locked = $secret + ['caller-id'=>$mac];
+        $api->shouldReceive('command')->with('/ppp/secret/print',['=.proplist=.id,name,comment,caller-id'],['?name=alice'])
+            ->times(6)->andReturn([$secret],[$secret],[$locked],[$locked],[$secret],[array_merge($secret,['comment'=>'MINJU:other'])]);
+        $api->shouldReceive('command')->with('/ppp/active/print',[],['?name=alice'])->twice()->andReturn([$session,$other]);
+        foreach ([$mac,''] as $target) {
+            $api->shouldReceive('command')->with('/ppp/secret/set',['=.id=*3','=caller-id='.$target],[])->once()->andReturn([['!type'=>'!done']]);
+        }
+        $this->getJson(route('admin.customers.mac',$client))->assertOk()->assertJson(['mac'=>'']);
+        $this->postJson(route('admin.customers.mac-change',[$client,'bind']))->assertOk()->assertJson(['mac'=>$mac]);
+        $this->postJson(route('admin.customers.mac-change',[$client,'unbind']))->assertOk()->assertJson(['mac'=>'']);
+        $this->postJson(route('admin.customers.mac-change',[$client,'bind']))->assertStatus(503);
+        $api->shouldReceive('command')->with('/ppp/active/remove',['=.id=*1'],[])->once()->andReturn([['!type'=>'!done']]);
+        $this->post(route('admin.customers.disconnect',$client))->assertSessionHas('success');
+        $this->assertSame('active',$client->refresh()->status);
+        $this->assertSame('2028-02-29',$client->expiration_date->toDateString());
+    }
+
+    public function test_client_location_update_and_validation(): void
+    {
+        $client = $this->monthlyClient();
+        auth()->user()->assignRole(\Spatie\Permission\Models\Role::findOrCreate('super-admin'));
+        $url = route('admin.customers.location', $client);
+        $this->patch($url, ['coordinates'=>'23.8103, 90.4125'])->assertRedirect(route('admin.customers.show', $client));
+        $this->get(route('admin.customers.show', $client))->assertOk()->assertSee('Update Map Location')
+            ->assertSee('https://maps.google.com/?q=23.8103,90.4125');
+        foreach (['91,0','0,-181','23,90,12','bad',''] as $invalid) {
+            $this->patch($url, ['coordinates'=>$invalid])->assertSessionHasErrors('coordinates');
+        }
+        $this->assertDatabaseHas('customers', ['id'=>$client->id,'gps_latitude'=>'23.8103','gps_longitude'=>'90.4125']);
+    }
+
+    public function test_recharge_adds_paid_invoice_without_renewing(): void
+    {
+        $client = $this->monthlyClient();
+        auth()->user()->assignRole(\Spatie\Permission\Models\Role::findOrCreate('super-admin'));
+        $this->post(route('admin.customers.recharge',$client),['amount'=>125.50,'payment_method'=>'cash'])->assertSessionHas('success');
+        $client->refresh();
+        $this->assertEquals(725.50,$client->advance_balance);
+        $this->assertSame('expired',$client->status);
+        $this->assertSame('2028-01-01',$client->expiration_date->toDateString());
+        $invoice = $client->invoices()->sole();
+        foreach (['print','thermal'] as $type) {
+            $this->get(route('admin.invoices.'.$type,$invoice))->assertOk()->assertSee('Advance recharge');
+        }
+        $this->assertEquals(125.50,$invoice->paid_amount);
+        $this->assertSame('paid',$invoice->status);
+        $this->assertSame($invoice->id,$client->payments()->sole()->invoice_id);
+        $this->assertSame($invoice->id,$client->transactions()->sole()->invoice_id);
+        $this->get(route('admin.customers.show',[$client,'invoice_search'=>'cash']))->assertOk()
+            ->assertSee($invoice->invoice_number)->assertSee('Advance recharge');
+    }
+
     public function test_client_renew_options(): void
     {
         $client = $this->monthlyClient();
@@ -142,6 +253,7 @@ class PackageProfileTest extends TestCase
         $preview = $this->post(route('admin.customers.renew-preview'),$data)->assertOk()->assertSee('2028-02-07');
         $this->mock(ProvisioningService::class)->shouldReceive('enableCustomer')->once()->andReturn(['ok'=>true]);
         $this->post(route('admin.customers.renew-confirm'),['batch'=>$preview->viewData('batch')])->assertSessionHas('success');
+        $this->assertSame('2028-02-07 14:37:00',$client->invoices()->sole()->service_expires_at->format('Y-m-d H:i:s'));
         $this->assertSame('2028-02-07',$client->fresh()->expiration_date->toDateString());
         $this->assertDatabaseHas('payments',['notes'=>'Seven days']);
     }

@@ -26,6 +26,11 @@ class BillingEngine
         return DB::transaction(function () use ($customer, $data, $initialMonth, $targetExpiry) {
             $package = $customer->package;
 
+            $recharge = ($data['payment_type'] ?? null) === 'advance';
+            if ($recharge) {
+                $customer = Customer::lockForUpdate()->findOrFail($customer->id);
+                $package = $customer->package;
+            }
             $amount = (float) ($data['amount'] ?? $package->monthly_price);
             $discount = (float) ($data['discount'] ?? 0);
             $payable = max(0, $amount - $discount);
@@ -43,7 +48,7 @@ class BillingEngine
                 'gateway_transaction_id' => $data['gateway_transaction_id'] ?? null,
                 'collected_by' => $data['collected_by'] ?? auth()->id(),
                 'reseller_id' => $customer->reseller_id,
-                'reseller_commission' => $this->resellerCommission($customer, $payable),
+                'reseller_commission' => $recharge ? 0 : $this->resellerCommission($customer, $payable),
                 'status' => 'completed',
                 'payment_date' => $data['payment_date'] ?? now()->toDateString(),
                 'notes' => $data['notes'] ?? null,
@@ -56,35 +61,63 @@ class BillingEngine
                 : $today;
             $disconnect = $initialMonth && $customer->status === 'pending_activation'
                 && $customer->provisioning_status !== 'pending';
-            $newExpiry = $targetExpiry ?? ($initialMonth ? $today->copy()->addMonthNoOverflow()->toDateString() : $package->expiryFrom($basis)->toDateString());
-
             $useAdvance = $data['use_advance'] ?? false;
-            $before = (float) ($useAdvance ? $customer->advance_balance : $customer->previous_due);
-            $after = round($before - $payable, 2);
-            if ($useAdvance && $after < 0) {
-                throw \Illuminate\Validation\ValidationException::withMessages(['balance' => 'Insufficient advance balance.']);
+            if ($recharge) {
+                $before = (float) $customer->advance_balance;
+                $after = round($before + $payable, 2);
+                $customer->update(['advance_balance' => $after]);
+                $newExpiry = $customer->expiration_date?->toDateString();
+            } else {
+                $newExpiry = $targetExpiry ?? ($initialMonth ? $today->copy()->addMonthNoOverflow()->toDateString() : $package->expiryFrom($basis)->toDateString());
+                $before = (float) ($useAdvance ? $customer->advance_balance : $customer->previous_due);
+                $after = round($before - $payable, 2);
+                if ($useAdvance && $after < 0) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['balance' => 'Insufficient advance balance.']);
+                }
+                $customer->update([
+                    ...($useAdvance ? ['advance_balance' => $after] : []),
+                    'expiration_date' => $newExpiry,
+                    'expiration_time' => $today->format('H:i:00'),
+                    'status' => 'active',
+                ]);
             }
 
-            $customer->update([
-                ...($useAdvance ? ['advance_balance' => $after] : []),
-                'expiration_date' => $newExpiry,
-                'expiration_time' => $today->format('H:i:00'),
-                'status' => 'active',
+            $invoice = Invoice::create([
+                'invoice_number' => $this->nextNumber('INV', Invoice::class),
+                'customer_id' => $customer->id,
+                'package_id' => $package->id,
+                'billing_period_start' => ($recharge || $initialMonth ? $today : $basis)->toDateString(),
+                'billing_period_end' => $recharge ? $today->toDateString() : $newExpiry,
+                'service_expires_at' => $newExpiry ? $newExpiry.' '.($customer->expiration_time ?: '00:00:00') : null,
+                'monthly_price' => $amount,
+                'discount_amount' => min($amount, $discount),
+                'total_amount' => $payable,
+                'paid_amount' => $payable,
+                'due_amount' => 0,
+                'status' => 'paid',
+                'billing_type' => $customer->billing_type ?? 'prepaid',
+                'created_by' => $payment->collected_by,
+                'notes' => $recharge ? 'Advance recharge' : 'Renew Bill',
             ]);
-
+            $payment->update(['invoice_id' => $invoice->id]);
             // Transaction ledger
             Transaction::create([
                 'transaction_number' => $this->nextNumber('TXN', Transaction::class),
                 'customer_id' => $customer->id,
                 'payment_id' => $payment->id,
                 'type' => $useAdvance ? 'debit' : 'credit',
-                'category' => 'renewal',
+                'invoice_id' => $invoice->id,
+                'category' => $recharge ? 'recharge' : 'renewal',
                 'amount' => $payable,
                 'balance_before' => $before,
                 'balance_after' => max(0, $after),
-                'description' => "Renewal {$package->name} — valid till {$newExpiry}",
+                'description' => $recharge ? 'Advance recharge' : "Renewal {$package->name} — valid till {$newExpiry}",
                 'created_by' => auth()->id(),
             ]);
+
+            if ($recharge) {
+                return ['ok'=>true, 'payment'=>$payment, 'new_expiry'=>$newExpiry];
+            }
 
             // Re-enable on router (queued if offline)
             if ($initialMonth) {

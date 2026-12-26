@@ -7,7 +7,7 @@
     $location = $customer->gps_latitude !== null && $customer->gps_longitude !== null
         ? $customer->gps_latitude.','.$customer->gps_longitude : null;
     $plan = $customer->package;
-    $online = $activeSession || $status === 'online';
+    $online = $status !== 'suspended' && ($activeSession || $status === 'online');
     $pon = collect([$onu?->pon_port ?? $customer->pon_port, $onu?->onu_id])->filter(fn ($v) => $v !== null)->join('/');
 @endphp
 <style>
@@ -100,8 +100,8 @@
             <tr><th>Plan Price:</th><td>{{ $plan?->monthly_price ?? '—' }}</td><td>Add/Less: {{ number_format($customer->monthly_bill - $customer->discount_amount - $plan?->monthly_price, 2) }}</td></tr>
             <tr><th>Billing Cycle:</th><td>{{ $plan?->validity_display ?? '—' }}</td><td>Bill: {{ number_format($customer->monthly_bill - $customer->discount_amount, 2) }}</td></tr>
             <tr><th>Billing Type:</th><td colspan="2">{{ ucfirst($customer->billing_type ?? '—') }}</td></tr>
-            <tr><th>Billing Status:</th><td class="{{ in_array($status,['active','online','offline']) ? 'good' : 'warn' }}"><b>{{ $pending ? 'Pending' : ucfirst(in_array($status,['online','offline']) ? 'active' : $status) }}</b></td><td>● {{ ucfirst($customer->provisioning_status ?? '—') }}</td></tr>
-            <tr><th>Expiry Date:</th><td colspan="2"><b class="{{ $status === 'expired' ? 'warn' : 'good' }}">{{ $pending ? 'Awaiting renewal' : $customer->formattedExpiry('d-m-Y') }}</b></td></tr>
+            <tr><th>Billing Status:</th><td class="{{ in_array($status,['active','online','offline']) ? 'good' : 'warn' }}"><b>{{ $pending ? 'Pending' : ($status === 'suspended' ? 'Expired (Suspended)' : ucfirst(in_array($status,['online','offline']) ? 'active' : $status)) }}</b></td><td>● {{ ucfirst($customer->provisioning_status ?? '—') }}</td></tr>
+            <tr><th>Expiry Date:</th><td colspan="2"><b class="{{ in_array($status,['expired','suspended']) ? 'warn' : 'good' }}">{{ $pending ? 'Awaiting renewal' : $customer->formattedExpiry('d-m-Y') }}</b></td></tr>
             <tr><th>Connected By:</th><td colspan="2">{{ $customer->reseller?->name ?? '—' }}</td></tr>
             <tr><th>Location:</th><td colspan="2">@if($location)<a href="https://maps.google.com/?q={{ $location }}" target="_blank" rel="noopener">{{ $location }}</a>@else — @endif</td></tr>
         </table>
@@ -114,10 +114,11 @@
                 <button class="gold" onclick="openModal('packageModal')">Migration</button>
             @endif
             <button class="green" onclick="openHistory('invoices')">Invoices</button>
+            <button type="button" class="gray" onclick="document.getElementById('client-location').showModal()"><i data-lucide="locate-fixed"></i> Location</button>
             @unless($pending)
                 @foreach(['suspend'=>'Suspend','unsuspend'=>'Restore','disable'=>'Disable','mark-left'=>'Mark Left'] as $action=>$label)
                     @continue($status === 'left' || ($action === 'suspend' && in_array($status,['suspended','disabled'])) || ($action === 'unsuspend' && $status !== 'suspended') || ($action === 'disable' && $status === 'disabled'))
-                    <form method="post" action="{{ route('admin.customers.'.$action,$customer) }}" onsubmit="return confirm('{{ $label }} this client?')">@csrf<button class="red">{{ $label }}</button></form>
+                    <form method="post" action="{{ route('admin.customers.'.$action,$customer) }}" onsubmit="return confirm('{{ $label }} this client?')">@csrf<button class="{{ $action === 'unsuspend' ? 'green' : 'red' }}">{{ $label }}</button></form>
                 @endforeach
             @endunless
         </footer>
@@ -133,7 +134,7 @@
                     <button @click="visible=!visible" :aria-pressed="visible" aria-label="Show or hide password"><i data-lucide="eye"></i></button>
                 @else — @endif
             </td></tr>
-            <tr><th>Saved MAC:</th><td colspan="2">{{ $customer->mac_address ?: '—' }}</td></tr>
+            <tr><th>Saved MAC:</th><td colspan="2"><span id="saved-mac">{{ $customer->mac_address ?: '—' }}</span></td></tr>
             <tr><th>Device/Vendor:</th><td colspan="2">{{ $onu?->model ?? '—' }}</td></tr>
             <tr><th>Active MAC:</th><td colspan="2">{{ $activeSession?->mac_address ?: ($activeSession?->caller_id ?: '—') }}</td></tr>
             <tr><th>IP Address:</th><td colspan="2"><b>{{ $activeSession?->ip_address ?: ($customer->static_ip ?: '—') }}</b></td></tr>
@@ -142,11 +143,14 @@
             <tr><th>Data Used:</th><td colspan="2">{{ $activeSession ? number_format(($activeSession->bytes_in + $activeSession->bytes_out)/1048576, 2).' MB' : '—' }}</td></tr>
         </table>
         <footer>
-            <button onclick="openHistory('sessions')">User Traffic</button>
+            <button type="button" id="show-traffic">User Traffic</button>
+            @if($customer->connection_type === 'pppoe')
+                <button type="button" id="mac-lock" disabled>Checking MAC…</button>
+            @endif
             <a href="{{ $edit }}#mac-address">Edit MAC</a>
             @unless($pending)
                 <button class="gray" onclick="openModal('passwordModal')">Password</button>
-                <form method="post" action="{{ route('admin.customers.disconnect',$customer) }}" onsubmit="return confirm('Disconnect this client?')">@csrf<button class="red">Disconnect</button></form>
+                <form method="post" action="{{ route('admin.customers.disconnect',$customer) }}" onsubmit="return confirm('Disconnect this session? PPPoE can reconnect automatically.')">@csrf<button class="red">Disconnect</button></form>
             @endunless
         </footer>
     </article>
@@ -162,3 +166,4 @@
         </dl>
     </article>
 </div>
+@include('admin.customers._connection')

@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\Setting;
 use App\Models\Package;
+use App\Services\MikroTik\ClientConnection;
+use App\Services\MikroTik\MikroTikException;
 use App\Models\Router;
 use App\Models\Zone;
 use App\Models\Reseller;
@@ -177,7 +179,22 @@ class CustomerController extends Controller
             'activeSession' => $customer->sessions()->active()->whereNull('disconnected_at')->latest('connected_at')->first(),
             'lastLogout' => $customer->sessions()->whereNotNull('disconnected_at')->latest('disconnected_at')->first()?->disconnected_at,
             'customer' => $customer,
-            'invoices' => $customer->invoices()->latest()->limit(20)->get(),
+            'invoices' => $customer->invoices()->with('payments.collector')
+                ->when(request()->filled('invoice_search'), function ($query) {
+                    $term = '%'.request()->string('invoice_search')->trim().'%';
+                    $query->where(function ($filter) use ($term) {
+                        $filter->where('invoice_number', 'like', $term)
+                            ->orWhere('notes', 'like', $term)
+                            ->orWhere('status', 'like', $term)
+                            ->orWhere('total_amount', 'like', $term)
+                            ->orWhere('created_at', 'like', $term)
+                            ->orWhere('service_expires_at', 'like', $term)
+                            ->orWhereHas('payments', fn ($p) => $p->where('payment_method', 'like', $term)
+                                ->orWhere('notes', 'like', $term)
+                                ->orWhereHas('collector', fn ($u) => $u->where('name', 'like', $term)));
+                    });
+                })->latest('id')->paginate(in_array(request()->integer('entries'), [10,25,50,100], true)
+                    ? request()->integer('entries') : 10, ['*'], 'invoice_page')->withQueryString()->fragment('client-history'),
             'payments' => $customer->payments()->latest()->limit(20)->get(),
             'transactions' => $customer->transactions()->latest()->limit(20)->get(),
             'sessions' => $customer->sessions()->latest('connected_at')->limit(20)->get(),
@@ -224,23 +241,51 @@ class CustomerController extends Controller
 
     public function suspend(Customer $customer)
     {
-        abort_if($customer->status === 'pending_activation', 409, 'Use Bulk Renew to activate a pending account.');
-        $customer->update(['status' => 'suspended']);
-        $res = $this->mikrotik->disableCustomer($customer);
-        $this->mikrotik->disconnectSession($customer);
+        $result = DB::transaction(function () use ($customer) {
+            $account = Customer::lockForUpdate()->findOrFail($customer->id);
+            abort_unless(in_array($account->status, ['active', 'online', 'offline', 'expired'], true), 409);
+            $account->status_before_suspension = $account->status;
+            $account->suspended_at = Package::calendarNow()->toDateTimeString();
+            $account->status = 'suspended';
+            $account->save();
 
-        return back()->with(($res['ok'] ?? false) ? 'success' : 'error', $res['message'] ?? 'Customer suspended.');
+            return $account;
+        });
+
+        $res = $this->mikrotik->disableCustomer($result);
+        $disconnect = $this->mikrotik->disconnectSession($result);
+        if (!($res['ok'] ?? false) || !($disconnect['ok'] ?? false)) {
+            return back()->with('error', 'Account suspended. Check router access and active sessions.');
+        }
+
+        return back()->with('success', 'Account suspended.');
     }
 
     public function unsuspend(Customer $customer)
     {
-        abort_if($customer->status === 'pending_activation', 409, 'Use Bulk Renew to activate a pending account.');
-        $customer->update(['status' => 'active']);
-        $res = $this->mikrotik->enableCustomer($customer);
+        $account = DB::transaction(function () use ($customer) {
+            $account = Customer::lockForUpdate()->findOrFail($customer->id);
+            abort_unless($account->status === 'suspended', 409);
+            $account->status = $account->status_before_suspension ?? 'active';
+            if ($account->hasExpiredAt(Package::calendarNow())) {
+                $account->status = 'expired';
+            }
+            $account->suspended_at = null;
+            $account->status_before_suspension = null;
+            $account->save();
 
-        return back()->with(($res['ok'] ?? false) ? 'success' : 'error', $res['message'] ?? 'Customer unsuspended.');
+            return $account;
+        });
+
+        if ($account->status === 'expired') {
+            return back()->with('success', 'Suspension removed. The original subscription has expired.');
+        }
+        $res = $this->mikrotik->enableCustomer($account);
+
+        return ($res['ok'] ?? false)
+            ? back()->with('success', 'Account restored.')
+            : back()->with('error', 'Suspension removed. Router activation could not be confirmed.');
     }
-
     public function disable(Customer $customer)
     {
         abort_if($customer->status === 'pending_activation', 409, 'Use Bulk Renew to activate a pending account.');
@@ -248,6 +293,24 @@ class CustomerController extends Controller
         $res = $this->mikrotik->disableCustomer($customer);
 
         return back()->with(($res['ok'] ?? false) ? 'success' : 'error', $res['message'] ?? 'Customer disabled.');
+    }
+
+    public function updateLocation(Request $request, Customer $customer)
+    {
+        $data = $request->validate(['coordinates' => ['required', 'string', 'max:50']]);
+        $parts = array_map('trim', explode(',', $data['coordinates']));
+        foreach ([90, 180] as $index => $limit) {
+            if (count($parts) !== 2 || strlen($parts[$index]) > 20
+                || !preg_match('/^[+-]?\d+(?:\.\d+)?$/D', $parts[$index])
+                || abs((float) $parts[$index]) > $limit) {
+                return back()->withInput()->withErrors(['coordinates' =>
+                    'Enter latitude (-90 to 90), longitude (-180 to 180).']);
+            }
+        }
+
+        $customer->update(['gps_latitude' => $parts[0], 'gps_longitude' => $parts[1]]);
+
+        return to_route('admin.customers.show', $customer)->with('success', 'Location updated.');
     }
 
     public function renew(Request $request, Customer $customer)
@@ -279,6 +342,30 @@ class CustomerController extends Controller
 
         return back()->with(($res['ok'] ?? false) ? 'success' : 'error',
             ($res['ok'] ?? false) ? 'Recharge recorded.' : 'Recharge failed.');
+    }
+
+    public function traffic(Customer $customer, ClientConnection $connection)
+    {
+        abort_unless($customer->router && $customer->pppoe_username, 422);
+        try {
+            return response()->json($connection->traffic($customer))->header('Cache-Control', 'no-store');
+        } catch (MikroTikException) {
+            return response()->json(['message'=>'Live counters unavailable. Retrying…'], 503);
+        }
+    }
+
+    public function mac(Customer $customer, ClientConnection $connection, string $action = 'status')
+    {
+        abort_unless($customer->connection_type === 'pppoe' && $customer->router && $customer->pppoe_username, 422);
+        try {
+            $mac = $connection->mac($customer, $action);
+            if ($action === 'bind' && $mac !== '') {
+                $customer->update(['mac_address'=>$mac]);
+            }
+            return response()->json(['mac'=>$mac])->header('Cache-Control', 'no-store');
+        } catch (MikroTikException $error) {
+            return response()->json(['message'=>$error->getMessage()], 503);
+        }
     }
 
     public function disconnect(Customer $customer)

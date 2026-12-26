@@ -137,33 +137,12 @@ class ProvisioningService
     public function disconnectSession(Customer $customer): array
     {
         try {
-            $api = RouterManager::api($customer->router);
-        } catch (MikroTikException $e) {
-            return ['ok' => false, 'queued' => true, 'message' => $e->getMessage()];
+            $count = app(ClientConnection::class)->disconnect($customer);
+            return ['ok'=>true, 'message'=>$count ? 'Session disconnected. The account remains unchanged.' : 'No active session found.'];
+        } catch (MikroTikException $error) {
+            return ['ok'=>false, 'message'=>$error->getMessage()];
         }
-
-        $ppp = $customer->connection_type === 'pppoe';
-        $path = $ppp ? '/ppp/active' : '/ip/hotspot/active';
-        $field = $ppp ? 'name' : 'user';
-        try {
-            $rows = $api->command($path.'/print', [], ['?'.$field.'='.$customer->pppoe_username]);
-            if (!$rows || RouterOsApi::isTrap($rows)) {
-                return ['ok' => false, 'message' => RouterOsApi::trapMessage($rows) ?: 'Cannot check active sessions.'];
-            }
-            foreach ($rows as $row) {
-                if (isset($row['.id']) && ($row[$field] ?? null) === $customer->pppoe_username) {
-                    $result = $api->command($path.'/remove', ['=.id='.$row['.id']]);
-                    if (!$result || RouterOsApi::isTrap($result)) {
-                        return ['ok' => false, 'message' => RouterOsApi::trapMessage($result) ?: 'Cannot disconnect session.'];
-                    }
-                }
-            }
-        } finally {
-            $api->disconnect();
-        }
-        return ['ok' => true, 'message' => 'Active session removed (if any).'];
     }
-
     /** Fetch existing profiles from the router (pppoe/hotspot). */
     public function fetchProfiles(Router $router, string $type = 'pppoe'): array
     {

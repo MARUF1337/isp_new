@@ -87,7 +87,7 @@ class BulkRenewController extends Controller
                     $row = $preview['rows'][$account->id];
                     $billing->renewCustomer($account, [
                         'amount' => $row['bill'] / 100,
-                        'notes' => isset($data['special']) ? ($data['remark'] ?? 'Special Renew') : null,
+                        'notes' => isset($data['special']) ? ($data['remark'] ?? 'Special Renew') : 'Bulk Renew',
                     ], (bool) $data['pending'], $row['next']);
                 }
             });

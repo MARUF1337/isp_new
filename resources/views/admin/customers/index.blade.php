@@ -157,7 +157,7 @@
                             <td>{{ strtoupper($customer->connection_type) }}</td><td>{{ $customer->last_payment_date }}</td><td class="px-4 py-3 text-xs">
                                 {{ $pending ? 'Awaiting renewal' : $customer->formattedExpiry('d M Y') }}
                                 @php $remaining = $customer->expiration_date ? (int) \Carbon\Carbon::parse($today)->diffInDays($customer->expiration_date, false) : null; @endphp
-                                @if(!$pending && $remaining !== null && $remaining <= 3 && $remaining >= 0)
+                                @if(!$pending && $customer->status !== 'suspended' && $remaining !== null && $remaining <= 3 && $remaining >= 0)
                                     <span class="ml-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400">{{ $remaining }}d</span>
                                 @endif
                             </td>
@@ -175,7 +175,7 @@
                                         'pending_activation' => 'bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-400',
                                     ];
                                 @endphp
-                                <span class="px-2 py-0.5 rounded text-xs font-medium {{ $statusStyles[$displayStatus] ?? '' }}">{{ ucfirst(str_replace('_', ' ', $displayStatus)) }}</span>
+                                <span class="px-2 py-0.5 rounded text-xs font-medium {{ $statusStyles[$displayStatus] ?? '' }}">{{ $displayStatus === 'suspended' ? 'Expired (Suspended)' : ucfirst(str_replace('_', ' ', $displayStatus)) }}</span>
                             </td>
                             <td class="px-4 py-3">
                                 <div class="flex items-center justify-end gap-1">
