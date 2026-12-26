@@ -466,6 +466,8 @@ class PackageProfileTest extends TestCase
 
     public function test_pppoe_username_can_be_reused_on_the_same_router(): void
     {
+        $migration = require database_path('migrations/2026_12_26_062000_allow_repeated_pppoe_usernames.php');
+        $migration->down(); // Simulate an FTP upgrade with the original unique index.
         $router = $this->offlineRouter();
         $profile = RouterProfile::create(['router_id'=>$router->id,'name'=>'Shared','type'=>'pppoe']);
         $plan = Package::create(['name'=>'Shared','router_id'=>$router->id,'router_profile_id'=>$profile->id,
@@ -478,6 +480,7 @@ class PackageProfileTest extends TestCase
             $this->post(route('admin.customers.store'), $data + compact('mode'))->assertSessionHasNoErrors()->assertRedirect();
         }
         $accounts = Customer::where('pppoe_username','repeat-user')->get();
+        $migration->up(); // A subsequent Artisan migration must still succeed.
         $this->assertCount(4, $accounts->pluck('customer_id')->unique());
         $this->assertCount(2, $accounts->where('status','pending_activation'));
         $this->assertDatabaseCount('payments', 2);

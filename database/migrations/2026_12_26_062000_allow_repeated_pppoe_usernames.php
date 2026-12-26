@@ -8,10 +8,12 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('customers', function (Blueprint $table) {
-            $table->index('pppoe_username');
-            $table->dropUnique(['pppoe_username']);
-        });
+        if (! Schema::hasIndex('customers', 'customers_pppoe_username_index')) {
+            Schema::table('customers', fn (Blueprint $table) => $table->index('pppoe_username'));
+        }
+        if (Schema::hasIndex('customers', 'customers_pppoe_username_unique', 'unique')) {
+            Schema::table('customers', fn (Blueprint $table) => $table->dropUnique(['pppoe_username']));
+        }
     }
 
     public function down(): void

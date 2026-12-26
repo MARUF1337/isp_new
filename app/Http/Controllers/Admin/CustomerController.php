@@ -15,6 +15,8 @@ use App\Models\OltDevice;
 use App\Services\Billing\BillingEngine;
 use App\Services\MikroTik\ProvisioningService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
@@ -69,6 +71,16 @@ class CustomerController extends Controller
         ]);
     }
 
+    private function ensureReusablePppoeUsername(): void
+    {
+        // FTP upgrades may skip Artisan. Keep MySQL DDL outside the billing transaction.
+        if (Schema::hasIndex('customers', 'customers_pppoe_username_unique', 'unique')) {
+            Cache::store('file')->lock('upgrade-customer-pppoe-index', 120)->block(30, function (): void {
+                (require database_path('migrations/2026_12_26_062000_allow_repeated_pppoe_usernames.php'))->up();
+            });
+        }
+    }
+
     public function store(Request $request)
     {
         $data = $this->validated($request);
@@ -88,6 +100,7 @@ class CustomerController extends Controller
         $data['expiration_date'] = Package::calendarNow()->toDateString();
         $data['registration_date'] = $data['registration_date'] ?? now()->toDateString();
 
+        $this->ensureReusablePppoeUsername();
         DB::transaction(function () use ($data, $only) {
             $user = auth()->user();
             if ($user->isAccountReseller()) {
@@ -165,6 +178,7 @@ class CustomerController extends Controller
     public function update(Request $request, Customer $customer)
     {
         $data = $this->validated($request);
+        $this->ensureReusablePppoeUsername();
         $customer->update($data);
 
         return redirect()->route('admin.customers.show', $customer)->with('success', 'Customer updated.');
