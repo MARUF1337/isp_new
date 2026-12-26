@@ -8,13 +8,18 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('customers', function (Blueprint $table) {
-            $table->boolean('is_vip')->default(false);
-            $table->unsignedBigInteger('pop_user_id')->nullable()->index();
-        });
-        Schema::table('payments', function (Blueprint $table) {
-            $table->decimal('pop_debit', 12, 2)->nullable();
-        });
+        if (!Schema::hasColumn('customers', 'is_vip')) {
+            Schema::table('customers', fn (Blueprint $table) => $table->boolean('is_vip')->default(false));
+        }
+        if (!Schema::hasColumn('customers', 'pop_user_id')) {
+            Schema::table('customers', fn (Blueprint $table) => $table->unsignedBigInteger('pop_user_id')->nullable()->index());
+        }
+        if (!Schema::hasColumn('payments', 'pop_debit')) {
+            Schema::table('payments', fn (Blueprint $table) => $table->decimal('pop_debit', 12, 2)->nullable());
+        }
+        if (Schema::hasTable('report_events')) {
+            return;
+        }
         Schema::create('report_events', function (Blueprint $table) {
             $table->id();
             $table->string('kind');

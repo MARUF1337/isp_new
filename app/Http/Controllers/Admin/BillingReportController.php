@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Support\ReportSchema;
 use App\Http\Controllers\Controller;
 use App\Models\{Customer, Package, Reseller, Router, Setting, SubZone, User, Zone};
 use App\Services\MikroTik\{MikroTikException, ProvisioningService, RouterOsApi};
@@ -23,6 +24,7 @@ class BillingReportController extends Controller
 
     public function show(Request $request)
     {
+        ReportSchema::ensure();
         $this->page = $page = str($request->route()->getName())->afterLast('.')->toString();
         $now = Package::calendarNow();
         $this->today = $now->toDateString();

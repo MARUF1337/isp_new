@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Support\ReportSchema;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\Package;
@@ -45,6 +46,7 @@ class BulkRenewController extends Controller
 
     public function confirm(Request $request, BillingEngine $billing)
     {
+        ReportSchema::ensure();
         $request->validate(['batch' => 'required|uuid']);
         $key = 'renew-preview:'.auth()->id().':'.$request->batch;
         $preview = Cache::get($key);

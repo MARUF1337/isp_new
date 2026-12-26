@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Support\ReportSchema;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\Setting;
@@ -85,6 +86,7 @@ class CustomerController extends Controller
 
     public function store(Request $request)
     {
+        ReportSchema::ensure();
         $data = $this->validated($request);
         $request->validate(['mode'=>'required|in:new,only','portal_password'=>'nullable|string|max:72']);
         $only = $request->input('mode') === 'only';
@@ -212,6 +214,7 @@ class CustomerController extends Controller
 
     public function update(Request $request, Customer $customer)
     {
+        ReportSchema::ensure();
         $data = $this->validated($request);
         if ($request->filled('portal_password')) {
             abort_unless($request->user()->hasAnyRole(['admin', 'super-admin']), 403);
