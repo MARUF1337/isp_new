@@ -176,7 +176,9 @@ class SyncService
             }
 
             $secret = $routerUsers->get($username);
-            $expectedProfile = $customer->package->routerProfile->name ?? '';
+            $expectedProfile = $customer->status === 'pending_activation'
+                ? (RouterProfile::expiredFor($customer)?->name ?? '')
+                : ($customer->package->routerProfile->name ?? '');
             if (($secret['profile'] ?? '') !== $expectedProfile) {
                 $profileMismatch[] = [
                     'customer_id' => $customer->customer_id,

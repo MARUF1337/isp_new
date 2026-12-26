@@ -51,7 +51,7 @@
             <div class="flex justify-between border-b border-gray-100 pb-2"><span class="text-gray-500">Monthly Bill</span><span class="font-semibold">৳{{ number_format($customer->monthly_bill, 2) }}</span></div>
             <div class="flex justify-between border-b border-gray-100 pb-2"><span class="text-gray-500">Previous Due</span><span class="{{ $customer->previous_due > 0 ? 'text-rose-600 font-semibold' : '' }}">৳{{ number_format($customer->previous_due, 2) }}</span></div>
             <div class="flex justify-between border-b border-gray-100 pb-2"><span class="text-gray-500">Registration</span><span>{{ $customer->registration_date?->format('d M Y') }}</span></div>
-            <div class="flex justify-between border-b border-gray-100 pb-2"><span class="text-gray-500">Expiration</span><span class="font-semibold">{{ $customer->expiration_date?->format('d M Y') }}</span></div>
+            <div class="flex justify-between border-b border-gray-100 pb-2"><span class="text-gray-500">Expiration</span><span class="font-semibold">{{ $customer->formattedExpiry('d M Y') }}</span></div>
             <div class="flex justify-between border-b border-gray-100 pb-2 col-span-2"><span class="text-gray-500">Address</span><span>{{ $customer->address ?? '—' }}</span></div>
         </div>
 

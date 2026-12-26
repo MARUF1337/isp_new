@@ -53,6 +53,8 @@ class BillingEngine
             $basis = $customer->expiration_date && $customer->expiration_date->toDateString() > $today->toDateString()
                 ? $customer->expiration_date
                 : $today;
+            $disconnect = $initialMonth && $customer->status === 'pending_activation'
+                && $customer->provisioning_status !== 'pending';
             $newExpiry = $targetExpiry ?? ($initialMonth ? $today->copy()->addMonthNoOverflow()->toDateString() : $package->expiryFrom($basis)->toDateString());
 
             // Advance handling: overpayment goes to advance balance
@@ -64,6 +66,7 @@ class BillingEngine
 
             $customer->update([
                 'expiration_date' => $newExpiry,
+                'expiration_time' => $today->format('H:i:00'),
                 'status' => 'active',
                 'advance_balance' => (float) $customer->advance_balance + $advance,
             ]);
@@ -84,9 +87,12 @@ class BillingEngine
 
             // Re-enable on router (queued if offline)
             if ($initialMonth) {
-                DB::afterCommit(function () use ($customer) {
+                DB::afterCommit(function () use ($customer, $disconnect) {
                     try {
                         $result = $this->mikrotik->provisionCustomer($customer->fresh());
+                        if ($result['ok'] && $disconnect) {
+                            $result = $this->mikrotik->disconnectSession($customer);
+                        }
                         $customer->update(['provisioning_status' => $result['ok'] ? 'provisioned' : 'failed']);
                     } catch (\Throwable $error) {
                         report($error);

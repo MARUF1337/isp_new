@@ -101,7 +101,7 @@
             <tr><th>Billing Cycle:</th><td>{{ $plan?->validity_display ?? '—' }}</td><td>Bill: {{ number_format($customer->monthly_bill - $customer->discount_amount, 2) }}</td></tr>
             <tr><th>Billing Type:</th><td colspan="2">{{ ucfirst($customer->billing_type ?? '—') }}</td></tr>
             <tr><th>Billing Status:</th><td class="{{ in_array($status,['active','online','offline']) ? 'good' : 'warn' }}"><b>{{ $pending ? 'Pending' : ucfirst(in_array($status,['online','offline']) ? 'active' : $status) }}</b></td><td>● {{ ucfirst($customer->provisioning_status ?? '—') }}</td></tr>
-            <tr><th>Expiry Date:</th><td colspan="2"><b class="{{ $status === 'expired' ? 'warn' : 'good' }}">{{ $pending ? 'Awaiting renewal' : $customer->expiration_date?->format('d-m-Y') }}</b></td></tr>
+            <tr><th>Expiry Date:</th><td colspan="2"><b class="{{ $status === 'expired' ? 'warn' : 'good' }}">{{ $pending ? 'Awaiting renewal' : $customer->formattedExpiry('d-m-Y') }}</b></td></tr>
             <tr><th>Connected By:</th><td colspan="2">{{ $customer->reseller?->name ?? '—' }}</td></tr>
             <tr><th>Location:</th><td colspan="2">@if($location)<a href="https://maps.google.com/?q={{ $location }}" target="_blank" rel="noopener">{{ $location }}</a>@else — @endif</td></tr>
         </table>

@@ -4,10 +4,31 @@
 @section('title', 'Account Settings')
 
 @section('content')
-@include('admin.partials._page-header', ['title' => 'Account Settings', 'subtitle' => 'Configure company profile and SMS templates'])
+@include('admin.partials._page-header', ['title' => 'Account Settings', 'subtitle' => 'Configure company details, MikroTik profiles and SMS templates'])
 
 <form method="POST" action="{{ route('admin.settings.save-setup') }}" class="space-y-6">
     @csrf
+
+    <section class="bg-white dark:bg-gray-800 rounded-xl border dark:border-gray-700 p-6 space-y-4">
+        <h2 class="text-lg font-semibold">MikroTik Expired Profile</h2>
+        <p class="text-sm text-gray-500">Create Only uses this profile until the first renewal. Sync router profiles to refresh the list. Leave blank to keep pending accounts off the router.</p>
+        @error('expired_profiles') <p class="text-red-600">{{ $message }}</p> @enderror
+        @forelse ($routers as $router)
+            @foreach (['pppoe' => 'PPPoE', 'hotspot' => 'Hotspot'] as $type => $label)
+                <label class="grid md:grid-cols-[200px_1fr] gap-2 items-center text-sm">
+                    <span>{{ $router->name }} · {{ $label }}</span>
+                    <select name="expired_profiles[{{ $router->id }}][{{ $type }}]" class="rounded-lg dark:bg-gray-900 border-gray-300">
+                        <option value="">No pending profile</option>
+                        @foreach ($router->routerProfiles->where('type', $type)->sortBy('name') as $profile)
+                            <option value="{{ $profile->id }}" @selected(old("expired_profiles.$router->id.$type", $expiredProfiles[$router->id][$type] ?? null) == $profile->id)>{{ $profile->name }}</option>
+                        @endforeach
+                    </select>
+                </label>
+            @endforeach
+        @empty
+            <p>Add a MikroTik router to select profiles.</p>
+        @endforelse
+    </section>
 
     {{-- Company Profile --}}
     <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden">

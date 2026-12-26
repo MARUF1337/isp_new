@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Setting;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
+use App\Models\Router;
+use App\Models\RouterProfile;
+use Illuminate\Validation\ValidationException;
 
 class SettingsController extends Controller
 {
@@ -43,7 +45,7 @@ class SettingsController extends Controller
 
         foreach ($data['settings'] ?? [] as $key => $value) {
             $setting = Setting::where('key', $key)->first();
-            if (!$setting) {
+            if (!$setting || $key === 'expired_profiles') {
                 continue;
             }
 
@@ -75,6 +77,8 @@ class SettingsController extends Controller
         $settings = Setting::whereIn('group', ['setup', 'sms'])->orderBy('group')->orderBy('key')->get()->groupBy('group');
 
         return view('admin.settings.setup', [
+            'routers' => Router::with('routerProfiles')->orderBy('name')->get(),
+            'expiredProfiles' => Setting::get('expired_profiles', []),
             'company' => $settings->get('setup', collect()),
             'sms' => $settings->get('sms', collect()),
         ]);
@@ -85,11 +89,28 @@ class SettingsController extends Controller
         $data = $request->validate([
             'settings' => 'nullable|array',
             'settings.*' => 'nullable',
+            'expired_profiles' => 'array',
+            'expired_profiles.*' => 'array:pppoe,hotspot',
+            'expired_profiles.*.*' => 'nullable|integer',
         ]);
+
+        if (isset($data['expired_profiles'])) {
+            $selected = [];
+            foreach ($data['expired_profiles'] as $routerId => $types) {
+                foreach (array_filter($types) as $type => $id) {
+                    $profile = RouterProfile::find($id);
+                    if (!$profile || (string) $profile->router_id !== (string) $routerId || $profile->type !== $type) {
+                        throw ValidationException::withMessages(['expired_profiles' => 'Select a matching profile for this router and connection type.']);
+                    }
+                    $selected[$routerId][$type] = $profile->id;
+                }
+            }
+            Setting::set('expired_profiles', $selected, 'setup');
+        }
 
         foreach ($data['settings'] ?? [] as $key => $value) {
             $setting = Setting::where('key', $key)->first();
-            if (!$setting) {
+            if (!$setting || $key === 'expired_profiles') {
                 continue;
             }
 

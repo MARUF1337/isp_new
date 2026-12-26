@@ -13,7 +13,7 @@ class BillingAccounts
     public static function displayStatus(Customer $customer, string $today): string
     {
         if (in_array($customer->status, ['active', 'online', 'offline'], true)
-            && $customer->expiration_date && $customer->expiration_date->toDateString() < $today) {
+            && $customer->hasExpiredAt(\App\Models\Package::calendarNow()->setDateFrom($today))) {
             return 'expired';
         }
 
@@ -34,15 +34,15 @@ class BillingAccounts
         $query->where('status', $pending ? '=' : '!=', 'pending_activation')
             ->withMax('payments as last_payment_date', 'payment_date');
 
-        $today = \App\Models\Package::calendarNow()->startOfDay();
+        $now = \App\Models\Package::calendarNow();
+        $today = $now->copy()->startOfDay();
         $live = ['active', 'online', 'offline'];
         $status = $request->status ?: $request->tab;
         if ($status === 'active') {
-            $query->whereIn('status', $live)->where(fn ($q) => $q
-                ->whereNull('expiration_date')->orWhere('expiration_date', '>=', $today->toDateString()));
+            $query->whereIn('status', $live)->expiryDue($now, false);
         } elseif ($status === 'expired') {
             $query->where(fn ($q) => $q->where('status', 'expired')
-                ->orWhere(fn ($q) => $q->whereIn('status', $live)->where('expiration_date', '<', $today->toDateString())));
+                ->orWhere(fn ($q) => $q->whereIn('status', $live)->expiryDue($now)));
         } elseif (!$pending && ($request->status || in_array($status, ['online', 'suspended', 'left'], true))) {
             $query->where('status', $status);
         }
@@ -57,7 +57,7 @@ class BillingAccounts
         if (in_array($request->filter, ['expire-3', 'expire-7'], true) || $request->tab === 'upcoming') {
             $days = $request->filter === 'expire-3' ? 3 : 7;
             $query->whereIn('status', $live)
-                ->where('expiration_date', '>=', $today->toDateString())
+                ->expiryDue($now, false)
                 ->where('expiration_date', '<', $today->copy()->addDays($days + 1)->toDateString());
         }
 

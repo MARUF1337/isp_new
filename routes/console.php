@@ -6,14 +6,14 @@ use Illuminate\Support\Facades\Schedule;
 |--------------------------------------------------------------------------
 | MINJU ISP Scheduler (driven by cPanel cron hitting artisan schedule:run)
 |--------------------------------------------------------------------------
-| cPanel Cron command (every 5 minutes):
+| cPanel Cron command (every minute):
 | /usr/local/bin/php /home/USERNAME/public_html/minju/artisan schedule:run >> /dev/null 2>&1
 */
 
-// Expiration + retry engine — every 5 minutes
-Schedule::command('minju:process-expirations')->everyFiveMinutes();
+// Expiration + retry engine — every minute
+Schedule::command('minju:process-expirations')->everyMinute()->withoutOverlapping(10);
 
-// Router polling (online status, sessions) — every 5 minutes (offset in cron)
+// Router polling (online status, sessions) — every 5 minutes
 Schedule::command('minju:sync-router-status')->everyFiveMinutes();
 
 // Queue worker fallback for shared hosting: process pending jobs in short bursts

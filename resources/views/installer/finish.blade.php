@@ -34,7 +34,7 @@
                 <i data-lucide="clock" class="w-5 h-5 text-primary-600 mt-0.5"></i>
                 <div>
                     <h3 class="font-semibold text-gray-900 dark:text-white">Setup cPanel Cron Job</h3>
-                    <p class="text-sm text-gray-500 dark:text-gray-400">Add this cron job via cPanel &rarr; Cron Jobs (run every 5 minutes):</p>
+                    <p class="text-sm text-gray-500 dark:text-gray-400">Add this cron job via cPanel &rarr; Cron Jobs (run every minute):</p>
                     <code class="block mt-2 p-3 bg-gray-100 dark:bg-gray-700 rounded text-xs font-mono select-all text-gray-800 dark:text-gray-200">
                         * * * * * cd {{ base_path() }} && php artisan schedule:run >> /dev/null 2>&1
                     </code>

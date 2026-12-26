@@ -38,6 +38,7 @@ class Customer extends Model
         'registration_date',
         'activation_date',
         'expiration_date',
+        'expiration_time',
         'billing_type',
         'billing_date',
         'monthly_bill',
@@ -193,7 +194,41 @@ class Customer extends Model
     // Accessor
     public function getIsExpiredAttribute(): bool
     {
-        return $this->expiration_date && $this->expiration_date->toDateString() < Package::calendarNow()->toDateString();
+        return $this->hasExpiredAt(Package::calendarNow());
+    }
+
+    public function hasExpiredAt(\Carbon\CarbonInterface $now): bool
+    {
+        $date = $this->expiration_date?->toDateString();
+
+        return $date && ($date < $now->toDateString() || ($date === $now->toDateString()
+            && $this->expiration_time !== null && $this->expiration_time <= $now->format('H:i:s')));
+    }
+
+    public function scopeExpiryDue($query, \Carbon\CarbonInterface $now, bool $due = true)
+    {
+        $date = $now->toDateString();
+        $tomorrow = $now->copy()->addDay()->toDateString();
+        return $query->where(function ($q) use ($date, $tomorrow, $now, $due) {
+            $q->where('expiration_date', $due ? '<' : '>=', $due ? $date : $tomorrow)
+                ->orWhere(fn ($sameDay) => $sameDay->where('expiration_date', '>=', $date)
+                    ->where('expiration_date', '<', $tomorrow)
+                    ->where(function ($time) use ($now, $due) {
+                        $time->where('expiration_time', $due ? '<=' : '>', $now->format('H:i:s'));
+                        if (!$due) {
+                            $time->orWhereNull('expiration_time');
+                        }
+                    }));
+            if (!$due) {
+                $q->orWhereNull('expiration_date');
+            }
+        });
+    }
+
+    public function formattedExpiry(string $format): ?string
+    {
+        return $this->expiration_date?->format($format)
+            . ($this->expiration_time ? ' '.substr($this->expiration_time, 0, 5) : '');
     }
 
     public function getDaysRemainingAttribute(): int

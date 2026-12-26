@@ -20,10 +20,10 @@ class ProvisioningService
     {
         $router = $customer->router;
 
-        // Validate profile exists on the router
-        $profileName = $customer->package->routerProfile->name ?? null;
+        $pending = $customer->status === 'pending_activation';
+        $profileName = $pending ? RouterProfile::expiredFor($customer)?->name : $customer->package?->routerProfile?->name;
         if (!$profileName) {
-            return ['ok' => false, 'message' => 'Package has no mapped MikroTik profile.'];
+            return ['ok' => false, 'message' => $pending ? 'No expired profile configured.' : 'Package has no mapped MikroTik profile.'];
         }
 
         try {
@@ -32,90 +32,45 @@ class ProvisioningService
             return ['ok' => false, 'queued' => true, 'message' => $e->getMessage()];
         }
 
-        // The plan's profile may not exist on the router yet — create it now so
-        // the account is created with a working profile and can connect.
         try {
-            $this->ensureProfileOn($api, $customer->connection_type, $profileName, $this->rateLimitFor($customer->package));
-        } catch (MikroTikException $e) {
-            $api->disconnect();
+            // Never create an expired profile using the paid plan's speed or addresses.
+            if (!$pending) {
+                $this->ensureProfileOn($api, $customer->connection_type, $profileName, $this->rateLimitFor($customer->package));
+            }
 
-            return ['ok' => false, 'queued' => true, 'message' => $e->getMessage()];
-        }
+            $path = $customer->connection_type === 'pppoe' ? '/ppp/secret' : '/ip/hotspot/user';
+            $username = $customer->pppoe_username;
+            $rows = $api->command($path.'/print', [], ['?name='.$username]);
+            if (!$rows || RouterOsApi::isTrap($rows)) {
+                return ['ok' => false, 'message' => RouterOsApi::trapMessage($rows) ?: 'Failed to check MikroTik account.'];
+            }
 
-        $username = $customer->pppoe_username;
-        $password = $customer->pppoe_password ?? '';
-
-        if ($customer->connection_type === 'pppoe') {
-            $existing = $api->command('/ppp/secret/print', [], ['?name=' . $username]);
-            $rows = $existing ?? [];
-
-            if ($rows !== [] && isset($rows[0]['!type']) && $rows[0]['!type'] !== '!trap') {
-                $secret = $rows[0];
-                if (($secret['profile'] ?? '') !== $profileName || ($secret['disabled'] ?? 'false') === 'true') {
-                    // managed secret exists -> update profile & enable
-                    $api->command('/ppp/secret/set', [
-                        '=.id=' . $secret['.id'],
-                        '=profile=' . $profileName,
-                        '=password=' . $password,
-                        '=disabled=no',
-                    ]);
+            $existing = collect($rows)->first(fn ($row) => isset($row['.id']));
+            $fields = ['=profile='.$profileName, '=password='.$customer->pppoe_password, '=disabled=no'];
+            if ($existing) {
+                if ($pending && ($existing['comment'] ?? '') !== 'MINJU:'.$customer->customer_id) {
+                    return ['ok' => false, 'message' => 'Username already exists on this router.'];
                 }
-                $api->disconnect();
-                return ['ok' => true, 'message' => 'Existing managed PPP secret verified and enabled.'];
+                if (($existing['profile'] ?? '') === $profileName && ($existing['disabled'] ?? 'false') === 'false') {
+                    return ['ok' => true, 'message' => 'Profile already applied.'];
+                }
+                $result = $api->command($path.'/set', array_merge(['=.id='.$existing['.id']], $fields));
+            } else {
+                $result = $api->command($path.'/add', array_merge([
+                    '=name='.$username, '=comment=MINJU:'.$customer->customer_id,
+                ], $fields));
             }
 
-            if (isset($rows[0]['!type']) && $rows[0]['!type'] === '!trap') {
-                $api->disconnect();
-                return ['ok' => false, 'message' => $rows[0]['message'] ?? 'MikroTik error while checking secret.'];
+            if (!$result || RouterOsApi::isTrap($result)) {
+                return ['ok' => false, 'message' => RouterOsApi::trapMessage($result) ?: 'Failed to apply MikroTik profile.'];
             }
 
-            // Create new secret with EXISTING profile
-            $created = $api->command('/ppp/secret/add', [
-                '=name=' . $username,
-                '=password=' . $password,
-                '=profile=' . $profileName,
-                '=comment=MINJU:' . $customer->customer_id,
-            ]);
-
-            $ok = $created !== null && ! RouterOsApi::isTrap($created);
+            return ['ok' => true, 'message' => 'MikroTik profile applied.'];
+        } catch (MikroTikException $e) {
+            return ['ok' => false, 'queued' => true, 'message' => $e->getMessage()];
+        } finally {
             $api->disconnect();
-
-            return $ok
-                ? ['ok' => true, 'message' => 'PPP secret created with existing profile.']
-                : ['ok' => false, 'message' => RouterOsApi::trapMessage($created) ?: 'Failed to create PPP secret.'];
         }
-
-        // Hotspot user
-        $existing = $api->command('/ip/hotspot/user/print', [], ['?name=' . $username]);
-        $rows = $existing ?? [];
-
-        if ($rows !== [] && isset($rows[0]['!type']) && $rows[0]['!type'] !== '!trap') {
-            $user = $rows[0];
-            if (($user['profile'] ?? '') !== $profileName || ($user['disabled'] ?? 'false') === 'true') {
-                $api->command('/ip/hotspot/user/set', [
-                    '=.id=' . $user['.id'],
-                    '=profile=' . $profileName,
-                    '=password=' . $password,
-                    '=disabled=no',
-                ]);
-            }
-            $api->disconnect();
-            return ['ok' => true, 'message' => 'Existing managed hotspot user verified and enabled.'];
-        }
-
-        $created = $api->command('/ip/hotspot/user/add', [
-            '=name=' . $username,
-            '=password=' . $password,
-            '=profile=' . $profileName,
-            '=comment=MINJU:' . $customer->customer_id,
-        ]);
-
-        $ok = $created !== null && ! RouterOsApi::isTrap($created);
-        $api->disconnect();
-
-        return $ok
-            ? ['ok' => true, 'message' => 'Hotspot user created with existing profile.']
-            : ['ok' => false, 'message' => RouterOsApi::trapMessage($created) ?: 'Failed to create hotspot user.'];
     }
 
     /** Disable (expiration/suspension) — managed secrets only. */
@@ -187,25 +142,25 @@ class ProvisioningService
             return ['ok' => false, 'queued' => true, 'message' => $e->getMessage()];
         }
 
-        $username = $customer->pppoe_username;
-
-        if ($customer->connection_type === 'pppoe') {
-            $rows = $api->command('/ppp/active/print', [], ['?name=' . $username]) ?? [];
+        $ppp = $customer->connection_type === 'pppoe';
+        $path = $ppp ? '/ppp/active' : '/ip/hotspot/active';
+        $field = $ppp ? 'name' : 'user';
+        try {
+            $rows = $api->command($path.'/print', [], ['?'.$field.'='.$customer->pppoe_username]);
+            if (!$rows || RouterOsApi::isTrap($rows)) {
+                return ['ok' => false, 'message' => RouterOsApi::trapMessage($rows) ?: 'Cannot check active sessions.'];
+            }
             foreach ($rows as $row) {
-                if (isset($row['.id'])) {
-                    $api->command('/ppp/active/remove', ['=.id=' . $row['.id']]);
+                if (isset($row['.id']) && ($row[$field] ?? null) === $customer->pppoe_username) {
+                    $result = $api->command($path.'/remove', ['=.id='.$row['.id']]);
+                    if (!$result || RouterOsApi::isTrap($result)) {
+                        return ['ok' => false, 'message' => RouterOsApi::trapMessage($result) ?: 'Cannot disconnect session.'];
+                    }
                 }
             }
-        } else {
-            $rows = $api->command('/ip/hotspot/active/print', [], ['?user=' . $username]) ?? [];
-            foreach ($rows as $row) {
-                if (isset($row['.id'])) {
-                    $api->command('/ip/hotspot/active/remove', ['=.id=' . $row['.id']]);
-                }
-            }
+        } finally {
+            $api->disconnect();
         }
-
-        $api->disconnect();
         return ['ok' => true, 'message' => 'Active session removed (if any).'];
     }
 
@@ -260,7 +215,7 @@ class ProvisioningService
             }
         }
 
-        $path = $type === 'pppoe' ? '/ppp/profile/add' : '/ip/hotspot/profile/add';
+        $path = $type === 'pppoe' ? '/ppp/profile/add' : '/ip/hotspot/user/profile/add';
         $attributes = ['=name=' . $name, '=comment=MINJU:plan'];
 
         if ($rateLimit !== null && $rateLimit !== '') {
@@ -296,7 +251,7 @@ class ProvisioningService
     /** Raw profile rows from the router for the given protocol. */
     protected function profileRows(RouterOsApi $api, string $type): array
     {
-        $path = $type === 'pppoe' ? '/ppp/profile/print' : '/ip/hotspot/profile/print';
+        $path = $type === 'pppoe' ? '/ppp/profile/print' : '/ip/hotspot/user/profile/print';
 
         return $api->command($path) ?? [];
     }

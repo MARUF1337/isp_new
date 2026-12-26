@@ -101,7 +101,7 @@ class CustomerController extends Controller
         $data['registration_date'] = $data['registration_date'] ?? now()->toDateString();
 
         $this->ensureReusablePppoeUsername();
-        DB::transaction(function () use ($data, $only) {
+        $customer = DB::transaction(function () use ($data, $only) {
             $user = auth()->user();
             if ($user->isAccountReseller()) {
                 $user = \App\Models\User::lockForUpdate()->findOrFail($user->id);
@@ -129,7 +129,21 @@ class CustomerController extends Controller
             if (!$only) {
                 $this->billing->renewCustomer($customer, ['amount'=>$customer->monthly_bill], true);
             }
+            return $customer;
         });
+
+        if ($only && \App\Models\RouterProfile::expiredFor($customer)) {
+            try {
+                $result = $this->mikrotik->provisionCustomer($customer);
+                $customer->update(['provisioning_status' => $result['ok'] ? 'provisioned' : 'failed']);
+            } catch (\Throwable $e) {
+                report($e);
+                $customer->update(['provisioning_status' => 'failed']);
+            }
+            if ($customer->provisioning_status === 'failed') {
+                session()->flash('error', 'Pending account saved. MikroTik provisioning failed and will be retried.');
+            }
+        }
         return redirect()->route($request->user()->managed_access && $request->user()->isAccountReseller() ? 'admin.operator' : 'admin.customers.index', $only ? ['status'=>'pending_activation'] : [])
             ->with('success', $only ? 'Client added to Pending Accounts.' : 'Client created and recharged for one month.');
     }

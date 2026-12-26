@@ -155,7 +155,7 @@
                                 @endif
                             </td>
                             <td>{{ strtoupper($customer->connection_type) }}</td><td>{{ $customer->last_payment_date }}</td><td class="px-4 py-3 text-xs">
-                                {{ $pending ? 'Awaiting renewal' : $customer->expiration_date?->format('d M Y') }}
+                                {{ $pending ? 'Awaiting renewal' : $customer->formattedExpiry('d M Y') }}
                                 @php $remaining = $customer->expiration_date ? (int) \Carbon\Carbon::parse($today)->diffInDays($customer->expiration_date, false) : null; @endphp
                                 @if(!$pending && $remaining !== null && $remaining <= 3 && $remaining >= 0)
                                     <span class="ml-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400">{{ $remaining }}d</span>

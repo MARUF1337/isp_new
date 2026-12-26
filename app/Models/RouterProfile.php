@@ -23,6 +23,14 @@ class RouterProfile extends Model
         'is_managed' => 'boolean',
     ];
 
+    public static function expiredFor(Customer $customer): ?self
+    {
+        $id = Setting::get('expired_profiles', [])[$customer->router_id][$customer->connection_type] ?? null;
+
+        return $id ? self::where('router_id', $customer->router_id)
+            ->byType($customer->connection_type)->find($id) : null;
+    }
+
     public function router(): \Illuminate\Database\Eloquent\Relations\BelongsTo
     {
         return $this->belongsTo(Router::class);

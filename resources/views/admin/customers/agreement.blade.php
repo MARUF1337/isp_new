@@ -21,7 +21,7 @@
             ['Package Plan',$c->package?->name,'Plan Price',$money($c->package?->monthly_price)],
             ['Monthly Bill',$bill,'Discount',$money($c->discount_amount)],
             ['Billing Cycle',$c->package?->validity_display,'Status',ucfirst(str_replace('_',' ',$status))],
-            ['Connection Date',($c->activation_date ?? $c->registration_date)?->format('d-M-Y'),'Expire Date',$status==='pending_activation' ? '' : $c->expiration_date?->format('d-M-Y')],
+            ['Connection Date',($c->activation_date ?? $c->registration_date)?->format('d-M-Y'),'Expire Date',$status==='pending_activation' ? '' : $c->formattedExpiry('d-M-Y')],
             ['Connected By',$c->reseller?->name,'MAC Address',$c->mac_address],
             ['Balance',$money($c->advance_balance - $c->previous_due)],
         ],

@@ -309,6 +309,18 @@ class PackageProfileTest extends TestCase
         $this->assertDatabaseHas('payments', ['amount'=>16.13]);
         $this->assertSame('2026-12-27', $client->fresh()->expiration_date->toDateString());
         $this->post($url, $data + ['days'=>1])->assertOk()->assertSee('2026-12-28');
+        $this->assertSame('12:00:00', $client->fresh()->expiration_time);
+        $service = $this->app->make(ProvisioningService::class);
+        $service->shouldReceive('disableCustomer')->once()->andReturn(['ok'=>true]);
+        $service->shouldReceive('disconnectSession')->once()->andReturn(['ok'=>true]);
+        $this->travelTo(Carbon::parse('2026-12-27 11:59:59'));
+        $this->artisan('minju:process-expirations')->assertSuccessful();
+        $this->assertFalse($client->fresh()->is_expired);
+        $this->assertSame('active', $client->fresh()->status);
+        $this->travelTo(Carbon::parse('2026-12-27 12:00:00'));
+        $this->assertTrue($client->fresh()->is_expired);
+        $this->artisan('minju:process-expirations')->assertSuccessful();
+        $this->assertSame('expired', $client->fresh()->status);
     }
 
     public function test_bulk_renewal_filters_and_sms_credits(): void
@@ -485,6 +497,33 @@ class PackageProfileTest extends TestCase
         $this->assertCount(2, $accounts->where('status','pending_activation'));
         $this->assertDatabaseCount('payments', 2);
         $this->put(route('admin.customers.update',$accounts->first()), $data)->assertSessionHasNoErrors();
+    }
+
+    public function test_pending_profile_is_router_specific_and_renewal_disconnects_the_session(): void
+    {
+        $router = $this->offlineRouter();
+        $expired = RouterProfile::create(['router_id'=>$router->id,'name'=>'Restricted','type'=>'pppoe']);
+        $paid = RouterProfile::create(['router_id'=>$router->id,'name'=>'Plan','type'=>'pppoe']);
+        $plan = Package::create(['name'=>'Plan','router_id'=>$router->id,'router_profile_id'=>$paid->id,
+            'connection_type'=>'pppoe','download_speed'=>1000,'upload_speed'=>1000,'monthly_price'=>500,'validity'=>5,'validity_unit'=>'days']);
+        $this->get(route('admin.settings.setup'))->assertOk()->assertSee('Restricted');
+        $this->post(route('admin.settings.save-setup'), ['expired_profiles'=>[$router->id=>['hotspot'=>$expired->id]]])
+            ->assertSessionHasErrors('expired_profiles');
+        $this->post(route('admin.settings.save-setup'), ['expired_profiles'=>[$router->id=>['pppoe'=>$expired->id]]])
+            ->assertSessionHasNoErrors();
+
+        $service = $this->mock(ProvisioningService::class);
+        $service->shouldReceive('provisionCustomer')->once()->withArgs(fn ($c) =>
+            $c->status === 'pending_activation' && RouterProfile::expiredFor($c)->is($expired))->ordered()->andReturn(['ok'=>true]);
+        $service->shouldReceive('provisionCustomer')->once()->withArgs(fn ($c) =>
+            $c->status === 'active' && $c->package->routerProfile->is($paid))->ordered()->andReturn(['ok'=>true]);
+        $service->shouldReceive('disconnectSession')->once()->ordered()->andReturn(['ok'=>true]);
+        $this->post(route('admin.customers.store'), ['mode'=>'only','router_id'=>$router->id,'package_id'=>$plan->id,
+            'phone_primary'=>'01700000000','pppoe_username'=>'pending1','full_name'=>'Pending Client'])->assertSessionHasNoErrors();
+        $client = Customer::where('pppoe_username','pending1')->firstOrFail();
+        $this->assertDatabaseCount('payments', 0);
+        $this->post(route('admin.customers.renew-pending'), ['ids'=>[$client->id]])->assertSessionHasNoErrors();
+        $this->assertSame('active', $client->fresh()->status);
     }
 
     public function test_initial_recharge_and_bulk_pending_renewal(): void

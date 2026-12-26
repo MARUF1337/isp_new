@@ -42,7 +42,7 @@ class SyncRouterStatus extends Command
                 $customers = Customer::where('router_id', $router->id)->get();
                 foreach ($customers as $customer) {
                     $isOnline = $customer->pppoe_username && $onlineNames->has($customer->pppoe_username);
-                    $newStatus = $isOnline ? 'online' : ($customer->status === 'online' ? 'active' : $customer->status);
+                    $newStatus = $isOnline && in_array($customer->status, ['active', 'online', 'offline'], true) ? 'online' : ($customer->status === 'online' ? 'active' : $customer->status);
                     $customer->update([
                         'status' => $newStatus,
                         'last_online_at' => $isOnline ? now() : $customer->last_online_at,

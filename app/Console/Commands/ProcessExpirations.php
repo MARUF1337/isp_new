@@ -7,7 +7,7 @@ use App\Services\MikroTik\ProvisioningService;
 use Illuminate\Console\Command;
 
 /**
- * Runs from cPanel cron: every 5 minutes.
+ * Runs from cPanel cron: every minute.
  * 1) Expires customers (disable on router, disconnect session, update status).
  * 2) Retries queued provisioning operations (router offline recovery).
  */
@@ -19,13 +19,15 @@ class ProcessExpirations extends Command
 
     public function handle(ProvisioningService $mikrotik): int
     {
-        $expired = Customer::whereDate('expiration_date', '<', \App\Models\Package::calendarNow()->toDateString())
-            ->whereIn('status', ['active', 'online', 'offline'])
-            ->limit(200)
-            ->get();
-
-        foreach ($expired as $customer) {
-            $customer->update(['status' => 'expired']);
+        $now = \App\Models\Package::calendarNow();
+        $expired = Customer::expiryDue($now)->whereIn('status', ['active', 'online', 'offline']);
+        $count = 0;
+        foreach ($expired->lazyById(200) as $customer) {
+            // A renewal may have committed since the batch was loaded.
+            if (!(clone $expired)->whereKey($customer->id)->update(['status' => 'expired'])) {
+                continue;
+            }
+            $count++;
 
             // Router ops are failure-tolerant: if offline, they will be retried next run.
             $mikrotik->disableCustomer($customer);
@@ -49,6 +51,9 @@ class ProcessExpirations extends Command
             }
 
             $res = $mikrotik->provisionCustomer($customer);
+            if ($res['ok'] && in_array($customer->status, ['active', 'online', 'offline'], true)) {
+                $res = $mikrotik->disconnectSession($customer);
+            }
             $customer->update([
                 'provisioning_status' => ($res['ok'] ?? false) ? 'provisioned' : ($res['queued'] ?? false ? 'queued' : 'failed'),
             ]);
@@ -56,7 +61,7 @@ class ProcessExpirations extends Command
             $this->line(($res['ok'] ?? false ? 'Provisioned: ' : 'Retry failed: ') . $customer->customer_id);
         }
 
-        $this->info('Done. Expired: ' . $expired->count() . ', Retried: ' . $queued->count());
+        $this->info('Done. Expired: ' . $count . ', Retried: ' . $queued->count());
 
         return self::SUCCESS;
     }
