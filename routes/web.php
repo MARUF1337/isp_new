@@ -112,6 +112,10 @@ Route::middleware(['auth', 'installed', \App\Http\Middleware\OperatorSession::cl
     Route::post('packages/{package}/toggle', [PackageController::class, 'toggle'])->name('packages.toggle');
 
     // Customers
+    Route::get('customers/{customer}/renew/{mode}', [\App\Http\Controllers\Admin\ClientRenewController::class, 'show'])
+        ->whereIn('mode', ['online','special'])->name('customers.renew-form');
+    Route::post('customers/{customer}/renew/online', [\App\Http\Controllers\Admin\ClientRenewController::class, 'online'])
+        ->middleware('throttle:10,1')->name('customers.renew-online');
     Route::post('bulk-renew/preview', [\App\Http\Controllers\Admin\BulkRenewController::class, 'preview'])->name('customers.renew-preview');
     Route::post('bulk-renew/confirm', [\App\Http\Controllers\Admin\BulkRenewController::class, 'confirm'])->name('customers.renew-confirm');
     Route::post('pending-accounts/renew', [CustomerController::class, 'renewPending'])->name('customers.renew-pending');

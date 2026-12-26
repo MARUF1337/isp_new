@@ -110,6 +110,42 @@ class PackageProfileTest extends TestCase
         $this->assertDatabaseCount('payments',1);
     }
 
+    public function test_pop_special_renew_checks_zone_and_charges_daily_rate(): void
+    {
+        $client = $this->monthlyClient();
+        $user = auth()->user();
+        $user->assignRole(\Spatie\Permission\Models\Role::findOrCreate('pop-in-charge'));
+        $user->givePermissionTo(\Spatie\Permission\Models\Permission::findOrCreate('pppoe.users'));
+        $user->forceFill(['balance'=>350, 'managed_access'=>true])->save();
+        \DB::table('package_user')->insert(['user_id'=>$user->id,'package_id'=>$client->package_id,'sell_price'=>310]);
+        $url = route('admin.customers.renew-preview');
+        $data = ['ids'=>[$client->id],'pending'=>0,'special'=>1,'until'=>'2028-02-01'];
+        $this->post($url,$data)->assertForbidden();
+        \DB::table('user_zone')->insert(['user_id'=>$user->id,'zone_id'=>$client->zone_id]);
+        $preview = $this->post($url,$data)->assertOk()->assertSee('10.00');
+        $this->mock(ProvisioningService::class)->shouldReceive('enableCustomer')->once()->andReturn(['ok'=>true]);
+        $this->post(route('admin.customers.renew-confirm'),['batch'=>$preview->viewData('batch')])->assertSessionHas('success');
+        $this->assertEquals(340,$user->fresh()->balance);
+    }
+
+    public function test_client_renew_options(): void
+    {
+        $client = $this->monthlyClient();
+        auth()->user()->assignRole(\Spatie\Permission\Models\Role::findOrCreate('super-admin'));
+        $gateway = \App\Models\PaymentGateway::create(['name'=>'bkash','display_name'=>'bKash','is_enabled'=>true,
+            'is_sandbox'=>false,'config'=>['instructions'=>'Merchant number']]);
+        $token = $this->get(route('admin.customers.renew-form',[$client,'online']))->assertOk()->assertSee('bKash')->viewData('token');
+        $this->post(route('admin.customers.renew-online',$client),['token'=>$token,'gateway'=>$gateway->id,'reference'=>'ABC12222'])->assertSessionHas('success');
+        $this->assertDatabaseCount('payments',0);
+        $this->get(route('admin.customers.renew-form',[$client,'special']))->assertOk()->assertSee('2028-02-29');
+        $data = ['ids'=>[$client->id],'pending'=>0,'special'=>1,'until'=>'2028-02-07','remark'=>'Seven days'];
+        $preview = $this->post(route('admin.customers.renew-preview'),$data)->assertOk()->assertSee('2028-02-07');
+        $this->mock(ProvisioningService::class)->shouldReceive('enableCustomer')->once()->andReturn(['ok'=>true]);
+        $this->post(route('admin.customers.renew-confirm'),['batch'=>$preview->viewData('batch')])->assertSessionHas('success');
+        $this->assertSame('2028-02-07',$client->fresh()->expiration_date->toDateString());
+        $this->assertDatabaseHas('payments',['notes'=>'Seven days']);
+    }
+
     public function test_direct_merchant_payment_requires_review_and_does_not_charge_wallet(): void
     {
         $client = $this->monthlyClient();

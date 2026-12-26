@@ -110,6 +110,7 @@
                 <a href="{{ route('admin.customers.index',['status'=>'pending','search'=>$customer->customer_id]) }}">Bulk Renew</a>
             @else
                 <button onclick="openModal('renewModal')">Renew</button>
+                @include('admin.customers._renew-menu')
                 <button class="gold" onclick="openModal('packageModal')">Migration</button>
             @endif
             <button class="green" onclick="openHistory('invoices')">Invoices</button>

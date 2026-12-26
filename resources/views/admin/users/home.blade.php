@@ -26,6 +26,9 @@
 @can($client->connection_type.'.'.$action)<form method="post" action="{{ route('admin.operator.change',[$client,$action]) }}" onsubmit="return confirm('Apply this action to the selected client?')">@csrf<button>{{ ucfirst($action) }}</button></form>@endcan
 @endforeach
 @can($client->connection_type.'.log')<a href="{{ route('admin.operator.view',[$client,'log']) }}">Sessions</a>@endcan
+@if($user->isAccountReseller() && $client->status !== 'pending_activation')
+    @include('admin.customers._renew-menu',['customer'=>$client,'operatorMenu'=>true])
+@endif
 @can('client.print')<a href="{{ route('admin.operator.view',[$client,'print']) }}">Print</a>@endcan
 @can('client.update')<details><summary>Edit contact</summary><form method="post" action="{{ route('admin.operator.change',[$client,'update']) }}">@csrf<label>Name<input name="full_name" required value="{{ $client->full_name }}"></label><label>Phone<input name="phone_primary" required value="{{ $client->phone_primary }}"></label><button>Save</button></form></details>@endcan
 </div></td></tr>@empty<tr><td>No clients within your permitted plans and zones.</td></tr>@endforelse</table></div>{{ $clients->links() }}</section>

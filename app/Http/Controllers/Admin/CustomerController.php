@@ -463,6 +463,12 @@ class CustomerController extends Controller
         return back()->with('success', $customers->count().' accounts processed.');
     }
 
+    public function notifyRenewal(Request $request, Customer $customer)
+    {
+        $request->merge(['message' => Setting::get('sms_ppp_renew_enabled_text', 'Dear {ClientName}, your account has been renewed until {ClientExpireDate}.')]);
+        return $this->sendBulkSms($request, new \Illuminate\Database\Eloquent\Collection([$customer]));
+    }
+
     private function sendBulkSms(Request $request, $customers)
     {
         $gateway = config('services.sms');

@@ -13,7 +13,10 @@
 </style>
 @endpush
 @section('content')
-<h1 class="text-xl font-semibold mb-4">Bulk Account Renew</h1>
+<h1 class="text-xl font-semibold mb-4">{{ isset($data['special']) ? 'Review Special Renew' : 'Bulk Account Renew' }}</h1>
+@if(isset($data['special']))
+    <p class="mb-4">{{ $data['remark'] ?? 'Special Renew' }} · SMS {{ empty($data['send_sms']) ? 'off' : 'on' }} · Expiry time matches the confirmation time.</p>
+@endif
 @php $operator = $data['operator']; @endphp
 @if(isset($data['full_month']))
     <p class="mb-4">Full Month · {{ $operator ? 'POP balance' : 'Cash' }} · Expiry time matches the confirmation time.</p>
