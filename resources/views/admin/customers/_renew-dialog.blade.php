@@ -12,7 +12,7 @@
 @endpush
 <dialog id="renewal" aria-labelledby="renew-title" data-today="{{ App\Models\Package::calendarNow()->toDateString() }}"
     x-data="{
-        calendar:false, days:'', until:'', starts:[],
+        full:false, calendar:false, days:'', until:'', starts:[],
         shift(start, n) {
             const date = new Date(start+'T00:00:00Z');
             date.setUTCDate(date.getUTCDate()+Number(n));
@@ -24,7 +24,7 @@
                 {weekday:'short', day:'numeric', month:'short', year:'numeric', timeZone:'UTC'})).join(', ');
         }
     }"
-    @prepare="starts=$event.detail; calendar=false; days=''; until=''">
+    @prepare="starts=$event.detail; full=false; calendar=false; days=''; until=''">
     <header><h2 id="renew-title">Renewal Selection</h2>
         <button type="button" aria-label="Close" @click="$el.closest('dialog').close()">×</button>
     </header>
@@ -32,13 +32,15 @@
         @csrf
         <div hidden class="renew-ids"></div>
         <input type="hidden" name="pending" value="{{ (int) $pending }}">
-        <label x-show="!calendar">Enter Renewal Days
-            <input type="number" name="days" min="1" max="36500" required :disabled="calendar" x-model="days" autofocus>
+        <label><input type="checkbox" name="full_month" value="1" x-model="full" @change="calendar=false"> Full Month</label>
+        <small x-show="full">One monthly bill per account. Unused days carry over. If the date is unavailable, expiry falls on the last day of the month.</small>
+        <label x-show="!calendar && !full">Enter Renewal Days
+            <input type="number" name="days" min="1" max="36500" required :disabled="calendar || full" x-model="days" autofocus>
             <small x-show="dates" x-text="'Renewal date: '+dates"></small>
         </label>
-        <label><input type="checkbox" x-model="calendar"> Select From Calendar</label>
-        <label x-show="calendar">Select Renewal Date
-            <input type="date" name="until" required :disabled="!calendar" x-model="until"
+        <label x-show="!full"><input type="checkbox" x-model="calendar"> Select From Calendar</label>
+        <label x-show="calendar && !full">Select Renewal Date
+            <input type="date" name="until" required :disabled="!calendar || full" x-model="until"
                 :min="starts.length ? shift(starts.at(-1),1).toISOString().slice(0,10) : ''">
         </label>
         <button type="submit">Confirm</button>

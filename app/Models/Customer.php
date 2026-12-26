@@ -14,6 +14,8 @@ class Customer extends Model
     use HasRoles;
     use SoftDeletes;
 
+    protected $hidden = ['portal_password', 'pppoe_password'];
+
     protected $fillable = [
         'customer_id',
         'full_name',

@@ -58,6 +58,12 @@
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">PPPoE Password</label>
                 <input type="text" name="pppoe_password" value="{{ old('pppoe_password', $customer->pppoe_password) }}" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm font-mono">
             </div>
+            @if(auth()->user()->hasAnyRole(['admin', 'super-admin']))
+                <div>
+                    <label class="block text-sm font-medium mb-1.5">New portal password</label>
+                    <input type="password" name="portal_password" autocomplete="new-password" minlength="8" maxlength="72" placeholder="Leave blank to keep current password" class="w-full rounded-lg dark:bg-gray-900 text-sm">
+                </div>
+            @endif
             <div>
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Router <span class="text-rose-500">*</span></label>
                 <select name="router_id" required class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">

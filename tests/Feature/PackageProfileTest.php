@@ -32,6 +32,135 @@ class PackageProfileTest extends TestCase
     }
 
     /** A router on a closed port: the connection fails immediately. */
+    private function monthlyClient(): Customer
+    {
+        $this->travelTo(Carbon::parse('2028-01-31 14:37:20'));
+        $router = $this->offlineRouter();
+        $profile = RouterProfile::create(['router_id'=>$router->id,'name'=>'Plan','type'=>'pppoe']);
+        $plan = Package::create(['name'=>'Plan','router_id'=>$router->id,'router_profile_id'=>$profile->id,
+            'connection_type'=>'pppoe','download_speed'=>1000,'upload_speed'=>1000,'monthly_price'=>500,'validity'=>7,'validity_unit'=>'days']);
+        return Customer::create([
+            'customer_id'=>'C-M','full_name'=>'Monthly Client','phone_primary'=>'01700000001',
+            'package_id'=>$plan->id,'router_id'=>$router->id,'connection_type'=>'pppoe',
+            'zone_id'=>\App\Models\Zone::create(['name'=>'West'])->id,
+            'monthly_bill'=>425.50, 'advance_balance'=>600, 'portal_password'=>bcrypt('portal-test'),
+            'registration_date'=>today(),'expiration_date'=>'2028-01-01','status'=>'expired',
+        ]);
+    }
+
+    public function test_full_month_preview_and_pop_debit(): void
+    {
+        $client = $this->monthlyClient();
+        $user = auth()->user();
+        $user->assignRole(\Spatie\Permission\Models\Role::findOrCreate('pop-in-charge'));
+        $user->givePermissionTo(\Spatie\Permission\Models\Permission::findOrCreate('pppoe.users'));
+        $user->forceFill(['balance'=>350, 'managed_access'=>true])->save();
+        \DB::table('package_user')->insert(['user_id'=>$user->id,'package_id'=>$client->package_id,'sell_price'=>325]);
+        \DB::table('user_zone')->insert(['user_id'=>$user->id,'zone_id'=>$client->zone_id]);
+        $this->mock(ProvisioningService::class)->shouldReceive('enableCustomer')->once()->andReturn(['ok'=>true]);
+        $data = ['ids'=>[$client->id], 'pending'=>0,'full_month'=>1];
+        $url = route('admin.customers.renew-preview');
+        $this->get(route('admin.operator'))->assertOk()->assertSee('Full Month');
+        $this->post($url,$data+['days'=>2])->assertSessionHasErrors('full_month');
+        $preview = $this->post($url,$data)->assertOk()->assertSee('325.00')->assertSee('425.50')->assertSee('2028-02-29');
+        $confirm = route('admin.customers.renew-confirm');
+        $this->post($confirm,['batch'=>$preview->viewData('batch')])->assertSessionHas('success');
+        $this->post($confirm,['batch'=>$preview->viewData('batch')])->assertSessionHas('error');
+        $this->assertEquals(25,$user->fresh()->balance);
+        $this->assertEquals(600,$client->fresh()->advance_balance);
+        $this->assertSame('14:37:00',$client->fresh()->expiration_time);
+        $preview = $this->post($url,$data)->assertOk();
+        $this->post($confirm,['batch'=>$preview->viewData('batch')])->assertSessionHas('error');
+        $this->assertDatabaseCount('payments',1);
+        $this->assertDatabaseCount('user_balance_entries',1);
+    }
+
+    public function test_super_admin_full_month_does_not_debit_any_wallet(): void
+    {
+        $client = $this->monthlyClient();
+        $this->travelTo(Carbon::parse('2028-12-26 15:42'));
+        auth()->user()->assignRole(\Spatie\Permission\Models\Role::findOrCreate('super-admin'));
+        $this->mock(ProvisioningService::class)->shouldReceive('enableCustomer')->once()->andReturn(['ok'=>true]);
+        $preview = $this->post(route('admin.customers.renew-preview'), ['ids'=>[$client->id],'pending'=>0,'full_month'=>1])
+            ->assertOk()->assertSee('2029-01-26')->assertSee('425.50');
+        $this->post(route('admin.customers.renew-confirm'),['batch'=>$preview->viewData('batch')])->assertSessionHas('success');
+        $this->assertDatabaseCount('user_balance_entries',0);
+        $this->assertEquals(600,$client->fresh()->advance_balance);
+        $this->assertSame('2029-01-26 15:42',$client->fresh()->formattedExpiry('Y-m-d'));
+    }
+
+    private function portalLogin(): string
+    {
+        auth()->logout();
+        $this->post(route('portal.login'),['customer_id'=>'C-M','password'=>'portal-test'])->assertRedirect(route('portal.show'));
+        return $this->get(route('portal.show'))->assertOk()->assertSee('425.50')->viewData('token');
+    }
+
+    public function test_portal_wallet_uses_the_monthly_bill_once(): void
+    {
+        $client = $this->monthlyClient();
+        $this->mock(ProvisioningService::class)->shouldReceive('enableCustomer')->once()->andReturn(['ok'=>true]);
+        $token = $this->portalLogin();
+        $this->post(route('portal.renew'),compact('token'))->assertSessionHas('success');
+        $this->post(route('portal.renew'),compact('token'))->assertStatus(419);
+        $this->assertEquals(174.50,$client->fresh()->advance_balance);
+        $this->assertSame('2028-02-29 14:37',$client->fresh()->formattedExpiry('Y-m-d'));
+        $token = $this->get(route('portal.show'))->viewData('token');
+        $this->post(route('portal.renew'),compact('token'))->assertSessionHasErrors('balance');
+        $this->assertDatabaseCount('payments',1);
+    }
+
+    public function test_direct_merchant_payment_requires_review_and_does_not_charge_wallet(): void
+    {
+        $client = $this->monthlyClient();
+        $admin = auth()->user();
+        $admin->assignRole(\Spatie\Permission\Models\Role::findOrCreate('super-admin'));
+        $gateway = \App\Models\PaymentGateway::create(['name'=>'bkash','display_name'=>'bKash','is_enabled'=>true,
+            'is_sandbox'=>false,'config'=>['instructions'=>'Merchant number']]);
+        $token = $this->portalLogin();
+        $this->post(route('portal.merchant'),['token'=>$token,'gateway'=>$gateway->id,'reference'=>'ABC12345'])->assertSessionHas('success');
+        $this->assertDatabaseCount('payments',0);
+        $order = \DB::table('merchant_renewals')->first();
+        $this->actingAs($admin)->get(route('admin.gateways.index'))->assertOk()->assertSee('ABC12345');
+        $this->mock(ProvisioningService::class)->shouldReceive('enableCustomer')->once()->andReturn(['ok'=>true]);
+        foreach ([1,2] as $attempt) {
+            $this->post(route('admin.gateways.review',$order->id),['decision'=>'approve'])->assertSessionHas('success');
+        }
+        $this->assertDatabaseCount('payments',1);
+        $this->assertDatabaseHas('payments',['payment_method'=>'bkash','amount'=>425.50]);
+        $this->assertEquals(600,$client->fresh()->advance_balance);
+    }
+
+    public function test_hosted_checkout_verifies_the_amount_and_processes_callback_once(): void
+    {
+        $client = $this->monthlyClient();
+        $gateway = \App\Models\PaymentGateway::create(['name'=>'sslcommerz','display_name'=>'SSLCommerz','is_enabled'=>true,
+            'is_sandbox'=>false,'config'=>['store_id'=>'test-store','store_password'=>'test-password']]);
+        $token = $this->portalLogin();
+        $checkout = 'https://securepay.sslcommerz.com/test';
+        $attempts = 0;
+        \Illuminate\Support\Facades\Http::fake(function ($request) use ($checkout, &$attempts) {
+            if ($request->method() === 'POST') {
+                $this->assertSame('425.50', $request['total_amount']);
+                return \Illuminate\Support\Facades\Http::response(['status'=>'SUCCESS','GatewayPageURL'=>$checkout]);
+            }
+            return \Illuminate\Support\Facades\Http::response([
+                'status'=>'VALID', 'tran_id'=>\DB::table('merchant_renewals')->value('id'),
+                'amount'=>++$attempts === 1 ? '10.00' : '425.50', 'currency'=>'BDT', 'risk_level'=>'0', 'bank_tran_id'=>'BANKTEST',
+            ]);
+        });
+        $this->post(route('portal.merchant'),['token'=>$token,'gateway'=>$gateway->id,'email'=>'payer@example.com'])->assertRedirect($checkout);
+        $data = ['tran_id'=>\DB::table('merchant_renewals')->value('id'),'val_id'=>'validation'];
+        $this->post(route('merchant.callback'),$data)->assertStatus(422);
+        $this->assertDatabaseCount('payments',0);
+        $this->mock(ProvisioningService::class)->shouldReceive('enableCustomer')->once()->andReturn(['ok'=>true]);
+        $this->post(route('merchant.callback'),$data)->assertOk();
+        $this->post(route('merchant.callback'),$data)->assertOk();
+        $this->assertDatabaseCount('payments',1);
+        $this->assertDatabaseHas('payments',['gateway_transaction_id'=>'BANKTEST','payment_method'=>'sslcommerz']);
+        $this->assertEquals(600,$client->fresh()->advance_balance);
+    }
+
     private function offlineRouter(): Router
     {
         return Router::create([

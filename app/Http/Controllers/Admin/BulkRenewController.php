@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\Package;
 use App\Services\Billing\BillingEngine;
+use App\Services\Billing\FullMonth;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -20,9 +21,13 @@ class BulkRenewController extends Controller
             'ids' => 'required|array|min:1|max:499',
             'ids.*' => 'required|integer|distinct',
             'pending' => 'required|boolean',
-            'days' => 'required_without:until|prohibits:until|integer|min:1|max:36500',
-            'until' => 'required_without:days|date_format:Y-m-d',
+            'full_month' => 'required_without_all:days,until|in:1|prohibits:days,until',
+            'source' => 'prohibited',
+            'days' => 'required_without_all:until,full_month|prohibits:until|integer|min:1|max:36500',
+            'until' => 'required_without_all:days,full_month|date_format:Y-m-d',
         ]);
+        $data['operator'] = $request->user()->isAccountReseller();
+        abort_if($data['operator'] && !isset($data['full_month']), 403);
         $rows = $this->quote($data);
         $batch = (string) Str::uuid();
         Cache::put('renew-preview:'.auth()->id().':'.$batch, compact('data', 'rows'), now()->addMinutes(15));
@@ -35,7 +40,7 @@ class BulkRenewController extends Controller
         $request->validate(['batch' => 'required|uuid']);
         $key = 'renew-preview:'.auth()->id().':'.$request->batch;
         $preview = Cache::get($key);
-        $redirect = redirect()->route('admin.customers.index');
+        $redirect = redirect()->route($request->user()->isAccountReseller() ? 'admin.operator' : 'admin.customers.index');
         if (!$preview || !Cache::add($key.':submitted', true, now()->addDay())) {
             return $redirect->with('error', 'Preview expired or already submitted. Check the accounts before retrying.');
         }
@@ -43,11 +48,34 @@ class BulkRenewController extends Controller
         try {
             DB::transaction(function () use ($preview, $billing) {
                 $data = $preview['data'];
+                abort_unless($data['operator'] === auth()->user()->isAccountReseller(), 403);
+                $operator = $data['operator'] ? \App\Models\User::lockForUpdate()->findOrFail(auth()->id()) : null;
                 $accounts = Customer::with('package')->whereKey($data['ids'])->orderBy('id')->lockForUpdate()->get();
                 if ($this->quote($data, $accounts) !== $preview['rows']) {
                     throw ValidationException::withMessages(['ids' => 'Account details changed. Review again.']);
                 }
+                if ($operator) {
+                    $balance = (int) round($operator->balance * 100);
+                    $total = array_sum(array_column($preview['rows'], 'debit'));
+                    if ($balance - $total < (int) round($operator->credit_limit * 100)) {
+                        throw ValidationException::withMessages(['balance' => 'Insufficient balance for the selected plans.']);
+                    }
+                    foreach ($accounts as $account) {
+                        $debit = $preview['rows'][$account->id]['debit'];
+                        $balance -= $debit;
+                        DB::table('user_balance_entries')->insert([
+                            'user_id' => $operator->id, 'actor_id' => $operator->id, 'reference' => (string) Str::uuid(),
+                            'action' => 'debit', 'method' => 'renewal', 'amount' => $debit / 100, 'balance_after' => $balance / 100,
+                            'remarks' => 'Full Month '.$account->customer_id, 'created_at' => now(),
+                        ]);
+                    }
+                    $operator->forceFill(['balance' => $balance / 100])->save();
+                }
                 foreach ($accounts as $account) {
+                    if (isset($data['full_month'])) {
+                        FullMonth::renew($account, $billing, 'cash');
+                        continue;
+                    }
                     $row = $preview['rows'][$account->id];
                     $billing->renewCustomer($account, ['amount' => $row['bill'] / 100], (bool) $data['pending'], $row['next']);
                 }
@@ -67,6 +95,24 @@ class BulkRenewController extends Controller
         $today = Package::calendarNow()->startOfDay()->toImmutable();
         $rows = [];
         foreach ($accounts as $account) {
+            if (isset($data['full_month'])) {
+                $row = FullMonth::quote($account);
+                if (!$account->package || $row['bill'] <= 0 || ($row['status'] === 'pending') !== (bool) $data['pending']) {
+                    throw ValidationException::withMessages(['ids' => "Check status, plan and bill for {$account->customer_id}."]);
+                }
+                if ($data['operator']) {
+                    $price = DB::table('package_user')->where(['user_id' => auth()->id(), 'package_id' => $account->package_id])->value('sell_price');
+                    abort_unless($price !== null && auth()->user()->can($account->connection_type.'.users')
+                        && DB::table('user_zone')->where(['user_id' => auth()->id(), 'zone_id' => $account->zone_id])->exists(), 403);
+                    $row['debit'] = (int) round($price * 100);
+                    unset($row['balance']);
+                }
+                $rows[$account->id] = $row + [
+                    'id' => $account->pppoe_username ?: $account->customer_id,
+                    'name' => $account->full_name, 'plan' => $account->package->name,
+                ];
+                continue;
+            }
             $previous = $account->expiration_date?->toDateString();
             $start = !$data['pending'] && $previous > $today->toDateString() ? $today->setDateFrom($account->expiration_date) : $today;
             $end = isset($data['days']) ? $start->addDays((int) $data['days']) : $today->setDateFrom($data['until']);

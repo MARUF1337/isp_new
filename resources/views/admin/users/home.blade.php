@@ -11,7 +11,16 @@
 @endif
 @can('account.balance')<section><h2>Account balance</h2>{{ $user->balance }} Tk</section>@endcan
 @can('account.plans')<section><h2>Assigned plans</h2>@forelse($plans as $plan)<p>{{ $plan->name }} · {{ $plan->sell_price }} Tk</p>@empty No assigned plans. @endforelse</section>@endcan
-<section><h2>Assigned clients</h2><div class="scroll"><table>@forelse($clients as $client)<tr><td>{{ $client->full_name }}</td><td>{{ $client->connection_type }}</td>@can('client.info')<td>{{ $client->phone_primary }}</td>@endcan @can('client.expiry')<td>{{ $client->expiration_date?->toDateString() }}</td>@endcan
+<section><h2>Assigned clients</h2>
+@if($user->isAccountReseller())
+<form id="pop-renew" method="post" action="{{ route('admin.customers.renew-preview') }}">
+    @csrf
+    <input type="hidden" name="full_month" value="1">
+    <select name="pending" aria-label="Account type"><option value="0">Regular accounts</option><option value="1">Pending accounts</option></select>
+    <button class="primary">Bulk Renew · Full Month</button>
+</form>
+@endif
+<div class="scroll"><table>@forelse($clients as $client)<tr>@if($user->isAccountReseller())<td><label><input form="pop-renew" type="checkbox" name="ids[]" value="{{ $client->id }}"> {{ $client->status === 'pending_activation' ? 'Pending' : 'Regular' }}</label></td>@endif<td>{{ $client->full_name }}</td><td>{{ $client->connection_type }}</td>@can('client.info')<td>{{ $client->phone_primary }}</td>@endcan @can('client.expiry')<td>{{ $client->expiration_date?->toDateString() }}</td>@endcan
 <td><div class="bar">
 @foreach(['enable','disable','disconnect'] as $action)
 @can($client->connection_type.'.'.$action)<form method="post" action="{{ route('admin.operator.change',[$client,$action]) }}" onsubmit="return confirm('Apply this action to the selected client?')">@csrf<button>{{ ucfirst($action) }}</button></form>@endcan

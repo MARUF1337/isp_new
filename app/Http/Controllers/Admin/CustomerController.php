@@ -192,6 +192,11 @@ class CustomerController extends Controller
     public function update(Request $request, Customer $customer)
     {
         $data = $this->validated($request);
+        if ($request->filled('portal_password')) {
+            abort_unless($request->user()->hasAnyRole(['admin', 'super-admin']), 403);
+            $request->validate(['portal_password' => 'string|min:8|max:72']);
+            $data['portal_password'] = Hash::make($request->input('portal_password'));
+        }
         $this->ensureReusablePppoeUsername();
         $customer->update($data);
 

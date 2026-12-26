@@ -20,12 +20,25 @@ use App\Http\Controllers\Admin\OltController;
 use App\Http\Controllers\InstallerController;
 use App\Http\Controllers\Auth\LoginController;
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\CustomerPortalController;
+
+Route::middleware(['installed', 'guest'])->prefix('portal')->name('portal.')->group(function () {
+    Route::get('/', [CustomerPortalController::class, 'show'])->name('show');
+    Route::post('login', [CustomerPortalController::class, 'login'])->middleware('throttle:6,1')->name('login');
+    Route::post('merchant', [CustomerPortalController::class, 'merchant'])->middleware('throttle:10,1')->name('merchant');
+    Route::post('renew', [CustomerPortalController::class, 'renew'])->middleware('throttle:10,1')->name('renew');
+    Route::post('logout', [CustomerPortalController::class, 'logout'])->name('logout');
+});
 
 /*
 |--------------------------------------------------------------------------
 | Installer (runs only until app is installed)
 |--------------------------------------------------------------------------
 */
+Route::post('merchant/sslcommerz', [CustomerPortalController::class, 'callback'])
+    ->middleware(['installed', 'throttle:120,1'])->name('merchant.callback');
+Route::post('merchant/cancel', fn () => to_route('portal.show'))->name('merchant.cancel');
+
 Route::get('/install', [InstallerController::class, 'welcome'])->name('installer.welcome');
 Route::get('/install/requirements', [InstallerController::class, 'requirements'])->name('installer.requirements');
 Route::get('/install/database', [InstallerController::class, 'databaseForm'])->name('installer.database');
@@ -171,6 +184,7 @@ Route::middleware(['auth', 'installed', \App\Http\Middleware\OperatorSession::cl
     Route::get('onu', [OltController::class, 'onus'])->name('onu.index');
 
     // Payment gateways
+    Route::post('gateways/review/{order}', [PaymentGatewayController::class, 'review'])->name('gateways.review');
     Route::get('gateways', [PaymentGatewayController::class, 'index'])->name('gateways.index');
     Route::put('gateways/{gateway}', [PaymentGatewayController::class, 'update'])->name('gateways.update');
 

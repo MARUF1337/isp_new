@@ -14,11 +14,15 @@
 @endpush
 @section('content')
 <h1 class="text-xl font-semibold mb-4">Bulk Account Renew</h1>
+@php $operator = $data['operator']; @endphp
+@if(isset($data['full_month']))
+    <p class="mb-4">Full Month · {{ $operator ? 'POP balance' : 'Cash' }} · Expiry time matches the confirmation time.</p>
+@endif
 <section class="renew-review bg-white dark:bg-gray-800">
     <div class="overflow-x-auto">
         <table>
             <thead><tr>
-                @foreach(['SL','ID','Name','Plan Name','Prev Expire','Next Expire','Days','Bill (৳)','Charge (৳)'] as $title)
+                @foreach(['SL','ID','Name','Plan Name','Prev Expire','Next Expire','Days','Bill (৳)',$operator ? 'POP debit (৳)' : 'Charge (৳)'] as $title)
                     <th>{{ $title }}</th>
                 @endforeach
             </tr></thead>
@@ -28,24 +32,24 @@
                         <td>{{ $loop->iteration }}</td><td>{{ $row['id'] }}</td><td>{{ $row['name'] }}</td><td>{{ $row['plan'] }}</td>
                         <td><del style="color:#ef6464">{{ $row['previous'] ?? '—' }}</del></td>
                         <td style="color:#16a379">{{ $row['next'] }}</td><td>{{ $row['days'] }}</td>
-                        <td>{{ number_format($row['bill']/100, 2) }}</td><td>0.00</td>
+                        <td>{{ number_format($row['bill']/100, 2) }}</td><td>{{ number_format(($row['debit'] ?? 0)/100, 2) }}</td>
                     </tr>
                 @endforeach
             </tbody>
             <tfoot>
-                <tr><th colspan="7">Sub Total</th><td>{{ number_format(array_sum(array_column($rows,'bill'))/100, 2) }}</td><td>0.00</td></tr>
-                @foreach(['Available Customer Advance Balance','Remaining Customer Advance Balance After Renew'] as $label)
-                    <tr><th colspan="8">{{ $label }}</th><td>{{ number_format(array_sum(array_column($rows,'balance'))/100, 2) }}</td></tr>
-                @endforeach
+                <tr><th colspan="7">Sub Total</th><td>{{ number_format(array_sum(array_column($rows,'bill'))/100, 2) }}</td><td>{{ number_format(array_sum(array_column($rows,'debit'))/100, 2) }}</td></tr>
+                @if(!$operator)
+                    <tr><th colspan="8">Customer advance balance (unchanged)</th><td>{{ number_format(array_sum(array_column($rows,'balance'))/100, 2) }}</td></tr>
+                @endif
             </tfoot>
         </table>
     </div>
-    <p class="text-sm mt-4">Confirm records the bills as cash payments. Customer advances stay unchanged.</p>
+    <p class="text-sm mt-4">{{ $operator ? 'Confirm deducts the assigned plan prices from your balance.' : 'Confirm records cash payments. No wallet balance will be deducted.' }}</p>
     <form method="post" action="{{ route('admin.customers.renew-confirm') }}">
         @csrf
         <input type="hidden" name="batch" value="{{ $batch }}">
         <button type="submit">✓ Confirm</button>
-        <a href="{{ route('admin.customers.index', $data['pending'] ? ['status'=>'pending'] : []) }}">× Cancel</a>
+        <a href="{{ $operator ? route('admin.operator') : route('admin.customers.index', $data['pending'] ? ['status'=>'pending'] : []) }}">× Cancel</a>
     </form>
 </section>
 @endsection

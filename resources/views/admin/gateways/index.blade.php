@@ -5,6 +5,21 @@
 @include('admin.partials._page-header', ['title' => 'Payment Gateways', 'subtitle' => 'Configure mobile banking & online payment integrations. All gateways are disabled by default.'])
 
 <div class="space-y-4">
+    <section class="border rounded-xl p-5 space-y-3">
+        <h2 class="font-bold">Merchant payment verification</h2>
+        <p>Check the transaction ID, payer and amount in your merchant statement before approval. Approval renews the account immediately.</p>
+        @forelse($orders as $order)
+            <form method="post" action="{{ route('admin.gateways.review', $order->id) }}" class="border-t py-3">
+                @csrf
+                {{ $order->account }} · {{ $order->full_name }} · {{ $order->method }} · {{ $order->reference }} · ৳{{ number_format($order->bill / 100, 2) }}
+                <button name="decision" value="approve" class="text-green-600 mx-3" onclick="return confirm('Verified this payment in the merchant statement?')">Approve and renew</button>
+                <button name="decision" value="reject" class="text-red-600">Reject</button>
+            </form>
+        @empty
+            <p>No payments awaiting approval.</p>
+        @endforelse
+        {{ $orders->links() }}
+    </section>
     @foreach($gateways as $gateway)
         <form method="POST" action="{{ route('admin.gateways.update', $gateway) }}" class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
             @csrf
@@ -44,6 +59,10 @@
             </div>
 
             <div class="mt-4">
+                <label>Public merchant number or payment instructions
+                    <input name="instructions" value="{{ $gateway->config['instructions'] ?? '' }}" maxlength="500" class="w-full rounded-lg dark:bg-gray-900 text-sm">
+                </label>
+                <p class="text-sm my-2">Enable and turn off Sandbox to show these instructions for manual verification. Live SSLCommerz credentials enable automatic checkout instead.</p>
                 <label class="block text-xs font-medium text-gray-500 mb-2">Credentials</label>
                 @foreach($gateway->credential_fields ?? [] as $field)
                     <div class="mt-2">

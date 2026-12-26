@@ -40,6 +40,7 @@ class BillingEngine
                 'gateway_charge' => 0,
                 'net_amount' => $payable,
                 'transaction_reference' => $data['transaction_reference'] ?? null,
+                'gateway_transaction_id' => $data['gateway_transaction_id'] ?? null,
                 'collected_by' => $data['collected_by'] ?? auth()->id(),
                 'reseller_id' => $customer->reseller_id,
                 'reseller_commission' => $this->resellerCommission($customer, $payable),
@@ -57,18 +58,18 @@ class BillingEngine
                 && $customer->provisioning_status !== 'pending';
             $newExpiry = $targetExpiry ?? ($initialMonth ? $today->copy()->addMonthNoOverflow()->toDateString() : $package->expiryFrom($basis)->toDateString());
 
-            // Advance handling: overpayment goes to advance balance
-            $advance = 0;
-            if ($payable > $amount) {
-                $advance = $payable - $amount;
-                $payable = $amount;
+            $useAdvance = $data['use_advance'] ?? false;
+            $before = (float) ($useAdvance ? $customer->advance_balance : $customer->previous_due);
+            $after = round($before - $payable, 2);
+            if ($useAdvance && $after < 0) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['balance' => 'Insufficient advance balance.']);
             }
 
             $customer->update([
+                ...($useAdvance ? ['advance_balance' => $after] : []),
                 'expiration_date' => $newExpiry,
                 'expiration_time' => $today->format('H:i:00'),
                 'status' => 'active',
-                'advance_balance' => (float) $customer->advance_balance + $advance,
             ]);
 
             // Transaction ledger
@@ -76,11 +77,11 @@ class BillingEngine
                 'transaction_number' => $this->nextNumber('TXN', Transaction::class),
                 'customer_id' => $customer->id,
                 'payment_id' => $payment->id,
-                'type' => 'credit',
+                'type' => $useAdvance ? 'debit' : 'credit',
                 'category' => 'renewal',
                 'amount' => $payable,
-                'balance_before' => (float) $customer->previous_due,
-                'balance_after' => max(0, (float) $customer->previous_due - $payable),
+                'balance_before' => $before,
+                'balance_after' => max(0, $after),
                 'description' => "Renewal {$package->name} — valid till {$newExpiry}",
                 'created_by' => auth()->id(),
             ]);

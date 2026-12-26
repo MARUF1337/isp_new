@@ -15,7 +15,7 @@ class OperatorSession
             if ($r->routeIs('admin.dashboard')) {
                 return redirect()->route('admin.operator');
             }
-            if ($u->isAccountReseller() && $r->routeIs('admin.customers.create', 'admin.customers.store')) {
+            if ($u->isAccountReseller() && $r->routeIs('admin.customers.create', 'admin.customers.store', 'admin.customers.renew-preview', 'admin.customers.renew-confirm')) {
                 return $next($r);
             }
             abort_unless($r->routeIs('admin.operator', 'admin.operator.*', 'admin.return-admin'), 403);

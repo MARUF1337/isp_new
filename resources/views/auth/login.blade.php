@@ -172,6 +172,7 @@
                                 </svg>
                             </button>
                         </form>
+                        <a class="block text-center mt-4 underline" href="{{ route('portal.show') }}">Customer Portal</a>
 
                         <p class="mt-7 flex items-center justify-center gap-1.5 text-center text-xs text-gray-400 dark:text-gray-500">
                             <i data-lucide="lock-keyhole" class="h-3.5 w-3.5"></i>

@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class PaymentGateway extends Model
 {
+    protected $hidden = ['config'];
+
     protected $fillable = [
         'name',
         'display_name',
@@ -22,7 +24,6 @@ class PaymentGateway extends Model
     ];
 
     protected $casts = [
-        'config' => 'array',
         'gateway_charge_percentage' => 'decimal:2',
         'gateway_charge_fixed' => 'decimal:2',
         'is_sandbox' => 'boolean',
@@ -30,6 +31,17 @@ class PaymentGateway extends Model
         'auto_renew' => 'boolean',
         'sort_order' => 'integer',
     ];
+
+    protected function config(): \Illuminate\Database\Eloquent\Casts\Attribute
+    {
+        return \Illuminate\Database\Eloquent\Casts\Attribute::make(
+            get: static function ($value) {
+                $stored = json_decode($value ?? '[]', true);
+                return isset($stored['encrypted']) ? decrypt($stored['encrypted']) : $stored;
+            },
+            set: static fn ($value) => json_encode(['encrypted' => encrypt($value)], JSON_THROW_ON_ERROR),
+        );
+    }
 
     public function payments(): HasMany
     {
@@ -71,6 +83,7 @@ class PaymentGateway extends Model
             'nagad'      => ['merchant_id', 'private_key'],
             'rocket'     => ['merchant_id', 'username', 'password'],
             'sslcommerz' => ['store_id', 'store_password'],
+            'shurjopay'  => ['username', 'password', 'prefix'],
             'aamarpay'   => ['store_id', 'signature_key'],
             default      => ['api_key'],
         };
