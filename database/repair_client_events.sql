@@ -1,4 +1,3 @@
--- Select the billing database in phpMyAdmin before importing.
 CREATE TABLE IF NOT EXISTS client_events (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
     customer_id BIGINT UNSIGNED NOT NULL,
