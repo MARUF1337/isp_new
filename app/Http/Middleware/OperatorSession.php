@@ -9,6 +9,26 @@ class OperatorSession
 {
     public function handle(Request $r, Closure $next)
     {
+        $response = $this->authorizeRequest($r, $next);
+        if (!$r->isMethodSafe() && $response->getStatusCode() < 400 && !$r->session()->has('errors')
+            && !$r->session()->has('error') && $r->user()) {
+            $plan = $r->routeIs('admin.packages.store','admin.packages.update','admin.packages.toggle','admin.packages.destroy');
+            $target = $r->route('package') ?? $r->route('customer') ?? $r->route('user');
+            try {
+                \Illuminate\Support\Facades\DB::table('report_events')->insert([
+                    'kind'=>$plan ? 'plan' : 'activity', 'user_id'=>$r->user()->id, 'ip'=>$r->ip(),
+                    'description'=>$r->route()->getName().' '.(is_object($target) ? $target->getKey() : $target),
+                    'created_at'=>now(),
+                ]);
+            } catch (\Throwable $error) {
+                report($error);
+            }
+        }
+        return $response;
+    }
+
+    private function authorizeRequest(Request $r, Closure $next)
+    {
         $u = $r->user();
         abort_unless($u->is_active, 403);
         if ($u->managed_access && ! $u->hasAnyRole(['admin', 'super-admin'])) {

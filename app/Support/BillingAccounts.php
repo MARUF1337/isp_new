@@ -10,10 +10,10 @@ class BillingAccounts
 {
     public const ROWS = [20, 50, 100, 500, 1000, 2000];
 
-    public static function displayStatus(Customer $customer, string $today): string
+    public static function displayStatus(Customer $customer, string $today, ?\Carbon\CarbonInterface $now = null): string
     {
         if (in_array($customer->status, ['active', 'online', 'offline'], true)
-            && $customer->hasExpiredAt(\App\Models\Package::calendarNow()->setDateFrom($today))) {
+            && $customer->hasExpiredAt($now ?? \App\Models\Package::calendarNow()->setDateFrom($today))) {
             return 'expired';
         }
 

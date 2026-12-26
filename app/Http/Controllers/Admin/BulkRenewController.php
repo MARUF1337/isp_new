@@ -81,14 +81,20 @@ class BulkRenewController extends Controller
                 }
                 foreach ($accounts as $account) {
                     if (isset($data['full_month'])) {
-                        FullMonth::renew($account, $billing, 'cash');
+                        $sale = FullMonth::renew($account, $billing, 'cash');
+                        if ($operator) {
+                            $sale['payment']->forceFill(['pop_debit'=>$preview['rows'][$account->id]['debit']/100])->save();
+                        }
                         continue;
                     }
                     $row = $preview['rows'][$account->id];
-                    $billing->renewCustomer($account, [
+                    $sale = $billing->renewCustomer($account, [
                         'amount' => $row['bill'] / 100,
                         'notes' => isset($data['special']) ? ($data['remark'] ?? 'Special Renew') : 'Bulk Renew',
                     ], (bool) $data['pending'], $row['next']);
+                    if ($operator) {
+                        $sale['payment']->forceFill(['pop_debit'=>$row['debit']/100])->save();
+                    }
                 }
             });
         } catch (ValidationException $e) {

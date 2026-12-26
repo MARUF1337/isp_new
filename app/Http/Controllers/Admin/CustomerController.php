@@ -114,6 +114,7 @@ class CustomerController extends Controller
                     throw \Illuminate\Validation\ValidationException::withMessages(['zone_id' => 'Choose an assigned zone.']);
                 }
                 $data['reseller_id'] = null;
+                $data['pop_user_id'] = $user->id;
                 if (!$only) {
                     $balance = round($user->balance - $price, 2);
                     if ($balance < $user->credit_limit) {
@@ -129,7 +130,10 @@ class CustomerController extends Controller
             }
             $customer = Customer::create($data);
             if (!$only) {
-                $this->billing->renewCustomer($customer, ['amount'=>$customer->monthly_bill], true);
+                $sale = $this->billing->renewCustomer($customer, ['amount'=>$customer->monthly_bill], true);
+                if (isset($price)) {
+                    $sale['payment']->forceFill(['pop_debit'=>$price])->save();
+                }
             }
             return $customer;
         });
@@ -644,6 +648,7 @@ class CustomerController extends Controller
             'zone_id' => 'nullable|exists:zones,id',
             'sub_zone_id' => 'nullable|exists:sub_zones,id',
             'reseller_id' => 'nullable|exists:resellers,id',
+            'is_vip' => 'sometimes|boolean',
             'router_id' => 'required|exists:routers,id',
             'package_id' => 'required|exists:packages,id',
             'registration_date' => 'nullable|date',

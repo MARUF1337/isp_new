@@ -34,6 +34,8 @@ class Customer extends Model
         'zone_id',
         'sub_zone_id',
         'reseller_id',
+        'is_vip',
+        'pop_user_id',
         'router_id',
         'package_id',
         'connection_type',

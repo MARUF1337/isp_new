@@ -126,6 +126,10 @@ class PackageProfileTest extends TestCase
         $this->mock(ProvisioningService::class)->shouldReceive('enableCustomer')->once()->andReturn(['ok'=>true]);
         $this->post(route('admin.customers.renew-confirm'),['batch'=>$preview->viewData('batch')])->assertSessionHas('success');
         $this->assertEquals(340,$user->fresh()->balance);
+        $this->actingAs(User::factory()->create());
+        $history = $this->get(route('admin.reports.recharge-history',['method'=>'renewal','user_id'=>$user->id]))->assertOk();
+        $this->assertEquals('10.00',$history->viewData('summary')['Total Debit']);
+        $this->assertEquals('10.00',$this->get(route('admin.reports.pop-sales'))->assertOk()->viewData('cards')['Received Amount']);
     }
 
     public function test_suspend_and_restore_preserve_subscription_and_filter_membership(): void
@@ -204,6 +208,38 @@ class PackageProfileTest extends TestCase
         $this->assertSame('2028-02-29',$client->expiration_date->toDateString());
     }
 
+    public function test_billing_reports_and_live_server_breakdown(): void
+    {
+        $client = $this->monthlyClient();
+        $client->update(['pppoe_username'=>'amy','is_vip'=>true]);
+        $router = $this->mock(ProvisioningService::class);
+        $router->shouldReceive('enableCustomer')->twice()->andReturn(['ok'=>true]);
+        $router->shouldReceive('activeSessions')->once()->andReturn(['pppoe'=>[['name'=>'amy'],['name'=>'amy']],'hotspot'=>[]]);
+        foreach ([100,150] as $amount) {
+            $this->post(route('admin.customers.renew',$client),['amount'=>$amount,'payment_method'=>'cash'])->assertSessionHas('success');
+        }
+        $get = fn($page,$params=[])=>$this->get(route('admin.reports.'.$page,$params))->assertOk()
+            ->assertDontSee('Merchant Payments')->assertDontSee('Merchant Monthly Report');
+        foreach (['pop-clients','subzone-clients','server-online','online-transactions','recharge-history','activity','invoices',
+            'month-sales','server-wise-sales','pop-sales','active-users'] as $page) {
+            $reports[$page]=$get($page);
+        }
+        $this->assertEquals(1,$reports['pop-clients']->viewData('rows')[0][9]);
+        $this->assertEquals(2,$reports['month-sales']->viewData('rows')[0][2]);
+        $this->assertEquals('250.00',$reports['pop-sales']->viewData('cards')['Total Amount']);
+        $this->assertEquals(1,$reports['pop-sales']->viewData('cards')['Total Clients']);
+        $this->assertCount(2,$reports['invoices']->viewData('rows'));
+        $this->assertCount(0,$get('invoices',['status'=>'unpaid'])->viewData('rows'));
+        $this->assertCount(1,$get('active-users',['unique'=>1])->viewData('rows'));
+        $this->assertCount(0,$get('active-users',['month'=>'2027-01'])->viewData('rows'));
+        $this->assertNotEmpty($get('activity',['tab'=>'all'])->viewData('rows'));
+        $this->assertCount(2,$get('activity',['tab'=>'activity','search'=>'customers.renew'])->viewData('rows'));
+        $this->assertCount(2,$get('invoices',['pop'=>'direct','payment_method'=>'cash'])->viewData('rows'));
+        $this->getJson(route('admin.reports.server-live',$client->router_id))->assertOk()->assertJsonPath('groups.0.3',1);
+        $this->get(route('admin.reports.month-sales',['pdf'=>1]))->assertOk()->assertDownload('month-sales.pdf');
+        $this->get('/admin/reports/merchant-payments')->assertNotFound();
+    }
+
     public function test_client_location_update_and_validation(): void
     {
         $client = $this->monthlyClient();
@@ -276,6 +312,9 @@ class PackageProfileTest extends TestCase
         }
         $this->assertDatabaseCount('payments',1);
         $this->assertDatabaseHas('payments',['payment_method'=>'bkash','amount'=>425.50]);
+        $transactions = $this->get(route('admin.reports.online-transactions',['gateway'=>'bkash']))->assertOk();
+        $this->assertSame('425.50',$transactions->viewData('cards')['Filtered Total']);
+        $this->assertCount(1,$transactions->viewData('rows'));
         $this->assertEquals(600,$client->fresh()->advance_balance);
     }
 

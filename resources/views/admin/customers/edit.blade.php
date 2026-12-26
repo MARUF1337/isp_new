@@ -111,6 +111,8 @@
         <div class="grid md:grid-cols-2 gap-4">
             <div>
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Monthly Bill (BDT)</label>
+                <input type="hidden" name="is_vip" value="0">
+                <label><input type="checkbox" name="is_vip" value="1" @checked(old('is_vip', $customer->is_vip ?? false))> VIP</label>
                 <input type="number" name="monthly_bill" value="{{ old('monthly_bill', $customer->monthly_bill) }}" min="0" step="0.01" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
             </div>
             <div>
