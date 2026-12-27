@@ -18,12 +18,18 @@
                 <input type="text" name="host" value="{{ old('host', $olt->host) }}" required class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
             </div>
             <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Management Protocol <span class="text-rose-500">*</span></label>
+                <select name="connection_protocol" required class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+                    @foreach(['snmp' => 'SNMP', 'telnet' => 'Telnet', 'web' => 'Web (HTTP/HTTPS)'] as $value => $label)<option value="{{ $value }}" @selected(old('connection_protocol', $olt->connection_protocol) === $value)>{{ $label }}</option>@endforeach
+                </select>
+            </div>
+            <div>
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMP Port</label>
                 <input type="number" name="snmp_port" value="{{ old('snmp_port', $olt->snmp_port) }}" min="1" max="65535" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
             </div>
             <div>
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMP Community</label>
-                <input type="text" name="snmp_community" value="{{ old('snmp_community', $olt->snmp_community) }}" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMP Community @if($olt->snmp_community)<span class="text-xs text-emerald-600">configured; leave blank to keep</span>@endif</label>
+                <input type="password" name="snmp_community" autocomplete="new-password" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
             </div>
             <div>
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMP Version</label>
@@ -43,8 +49,59 @@
                 <input type="number" name="web_port" value="{{ old('web_port', $olt->web_port) }}" min="1" max="65535" required class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
             </div>
             <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Web Username</label>
+                <input type="text" name="web_username" value="{{ old('web_username', $olt->web_username) }}" autocomplete="off" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Web Password @if($olt->web_password)<span class="text-xs text-emerald-600">configured; leave blank to keep</span>@endif</label>
+                <input type="password" name="web_password" autocomplete="new-password" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            </div>
+            <div>
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Telnet Port</label>
                 <input type="number" name="telnet_port" value="{{ old('telnet_port', $olt->telnet_port) }}" min="1" max="65535" required class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Telnet Username</label>
+                <input type="text" name="telnet_username" value="{{ old('telnet_username', $olt->telnet_username) }}" autocomplete="off" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Telnet Password @if($olt->telnet_password)<span class="text-xs text-emerald-600">configured; leave blank to keep</span>@endif</label>
+                <input type="password" name="telnet_password" autocomplete="new-password" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMPv3 Username</label>
+                <input type="text" name="snmp_username" value="{{ old('snmp_username', $olt->snmp_username) }}" autocomplete="off" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMPv3 Security Level</label>
+                <select name="snmp_security_level" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+                    <option value="">Not used</option>
+                    @foreach(['noAuthNoPriv', 'authNoPriv', 'authPriv'] as $level)<option value="{{ $level }}" @selected(old('snmp_security_level', $olt->snmp_security_level) === $level)>{{ $level }}</option>@endforeach
+                </select>
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMPv3 Auth Protocol</label>
+                <select name="snmp_auth_protocol" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+                    <option value="">Not used</option>
+                    <option value="MD5" @selected(old('snmp_auth_protocol', $olt->snmp_auth_protocol) === 'MD5')>MD5</option>
+                    <option value="SHA" @selected(old('snmp_auth_protocol', $olt->snmp_auth_protocol) === 'SHA')>SHA</option>
+                    <option value="SHA256" @selected(old('snmp_auth_protocol', $olt->snmp_auth_protocol) === 'SHA256')>SHA-256</option>
+                </select>
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMPv3 Auth Password @if($olt->snmp_auth_password)<span class="text-xs text-emerald-600">configured; leave blank to keep</span>@endif</label>
+                <input type="password" name="snmp_auth_password" autocomplete="new-password" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMPv3 Privacy Protocol</label>
+                <select name="snmp_privacy_protocol" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+                    <option value="">Not used</option>
+                    @foreach(['DES', 'AES'] as $protocol)<option value="{{ $protocol }}" @selected(old('snmp_privacy_protocol', $olt->snmp_privacy_protocol) === $protocol)>{{ $protocol }}</option>@endforeach
+                </select>
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMPv3 Privacy Password @if($olt->snmp_privacy_password)<span class="text-xs text-emerald-600">configured; leave blank to keep</span>@endif</label>
+                <input type="password" name="snmp_privacy_password" autocomplete="new-password" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
             </div>
             <div>
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Brand</label>

@@ -8,6 +8,7 @@ use App\Models\OnuDevice;
 use App\Models\OltDevice;
 use App\Models\Zone;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class OltController extends Controller
 {
@@ -28,7 +29,13 @@ class OltController extends Controller
 
     public function store(Request $request)
     {
-        OltDevice::create($this->validated($request));
+        $data = $this->validated($request);
+        foreach (['snmp_port', 'snmp_community', 'snmp_version', 'web_port', 'telnet_port'] as $optionalSetting) {
+            if (blank($data[$optionalSetting] ?? null)) {
+                unset($data[$optionalSetting]);
+            }
+        }
+        OltDevice::create($data);
 
         return redirect()->route('admin.olt.index')->with('success', 'OLT device added.');
     }
@@ -54,7 +61,13 @@ class OltController extends Controller
 
     public function update(Request $request, OltDevice $olt)
     {
-        $olt->update($this->validated($request, $olt->id));
+        $data = $this->validated($request, $olt);
+        foreach (['snmp_port', 'snmp_community', 'snmp_version', 'web_port', 'telnet_port', 'web_password', 'telnet_password', 'snmp_auth_password', 'snmp_privacy_password'] as $optionalSetting) {
+            if (blank($data[$optionalSetting] ?? null)) {
+                unset($data[$optionalSetting]);
+            }
+        }
+        $olt->update($data);
 
         return redirect()->route('admin.olt.index')->with('success', 'OLT updated.');
     }
@@ -76,7 +89,7 @@ class OltController extends Controller
             'Web ('.strtoupper($olt->web_protocol).')' => $olt->web_port,
             'Telnet' => $olt->telnet_port,
         ];
-        $results = [];
+        $results = [$this->checkSnmp($olt)];
 
         foreach ($ports as $service => $port) {
             $errno = 0;
@@ -102,6 +115,59 @@ class OltController extends Controller
         }
 
         return back()->with('port_check_results', $results);
+    }
+
+    protected function checkSnmp(OltDevice $olt): array
+    {
+        $result = [
+            'service' => 'SNMP (UDP)',
+            'port' => $olt->snmp_port,
+            'open' => false,
+            'message' => 'SNMP check unavailable',
+        ];
+
+        if ($olt->snmp_version === '3' && function_exists('snmp3_get')) {
+            try {
+                $response = @snmp3_get(
+                    'udp:'.$olt->host.':'.$olt->snmp_port,
+                    $olt->snmp_username,
+                    $olt->snmp_security_level,
+                    $olt->snmp_auth_protocol ?? '',
+                    $olt->snmp_auth_password ?? '',
+                    $olt->snmp_privacy_protocol ?? '',
+                    $olt->snmp_privacy_password ?? '',
+                    '.1.3.6.1.2.1.1.1.0',
+                    1_500_000,
+                    1
+                );
+                $result['open'] = $response !== false;
+                $result['message'] = $result['open'] ? 'SNMPv3 response received' : 'No SNMPv3 response; check credentials and UDP port';
+            } catch (\Throwable $exception) {
+                $result['message'] = 'SNMPv3 request failed';
+            }
+
+            return $result;
+        }
+
+        if (in_array($olt->snmp_version, ['1', '2c'], true)
+            && ($olt->snmp_version === '1' ? function_exists('snmpget') : function_exists('snmp2_get'))) {
+            try {
+                $target = 'udp:'.$olt->host.':'.$olt->snmp_port;
+                $response = $olt->snmp_version === '1'
+                    ? @snmpget($target, $olt->snmp_community, '.1.3.6.1.2.1.1.1.0', 1_500_000, 1)
+                    : @snmp2_get($target, $olt->snmp_community, '.1.3.6.1.2.1.1.1.0', 1_500_000, 1);
+                $result['open'] = $response !== false;
+                $result['message'] = $result['open'] ? 'SNMP response received' : 'No SNMP response; check community and UDP port';
+            } catch (\Throwable $exception) {
+                $result['message'] = 'SNMP request failed';
+            }
+
+            return $result;
+        }
+
+        $result['message'] = 'PHP SNMP extension is not installed; SNMP response could not be checked';
+
+        return $result;
     }
 
     /** All ONUs list. */
@@ -134,17 +200,32 @@ class OltController extends Controller
         ]);
     }
 
-    protected function validated(Request $request, ?int $ignoreId = null): array
+    protected function validated(Request $request, ?OltDevice $olt = null): array
     {
+        $protocol = $request->input('connection_protocol');
+        $snmpV3 = $request->input('snmp_version') === '3';
+        $securityLevel = $request->input('snmp_security_level');
+
         return $request->validate([
             'name' => 'required|string|max:255',
             'host' => 'required|string|max:255',
-            'snmp_port' => 'nullable|integer|min:1|max:65535',
-            'snmp_community' => 'nullable|string|max:100',
-            'snmp_version' => 'nullable|in:1,2c,3',
+            'connection_protocol' => ['required', Rule::in(['web', 'telnet', 'snmp'])],
+            'snmp_port' => [Rule::requiredIf($protocol === 'snmp'), 'nullable', 'integer', 'min:1', 'max:65535'],
+            'snmp_community' => [Rule::requiredIf($protocol === 'snmp' && !$snmpV3 && blank($olt?->snmp_community)), 'nullable', 'string', 'max:100'],
+            'snmp_version' => [Rule::requiredIf($protocol === 'snmp'), 'nullable', Rule::in(['1', '2c', '3'])],
             'web_protocol' => 'required|in:http,https',
-            'web_port' => 'required|integer|min:1|max:65535',
-            'telnet_port' => 'required|integer|min:1|max:65535',
+            'web_port' => [Rule::requiredIf($protocol === 'web'), 'nullable', 'integer', 'min:1', 'max:65535'],
+            'web_username' => [Rule::requiredIf($protocol === 'web'), 'nullable', 'string', 'max:255'],
+            'web_password' => [Rule::requiredIf($protocol === 'web' && blank($olt?->web_password)), 'nullable', 'string', 'max:1000'],
+            'telnet_port' => [Rule::requiredIf($protocol === 'telnet'), 'nullable', 'integer', 'min:1', 'max:65535'],
+            'telnet_username' => [Rule::requiredIf($protocol === 'telnet'), 'nullable', 'string', 'max:255'],
+            'telnet_password' => [Rule::requiredIf($protocol === 'telnet' && blank($olt?->telnet_password)), 'nullable', 'string', 'max:1000'],
+            'snmp_username' => [Rule::requiredIf($protocol === 'snmp' && $snmpV3), 'nullable', 'string', 'max:255'],
+            'snmp_security_level' => [Rule::requiredIf($protocol === 'snmp' && $snmpV3), 'nullable', Rule::in(['noAuthNoPriv', 'authNoPriv', 'authPriv'])],
+            'snmp_auth_protocol' => [Rule::requiredIf($protocol === 'snmp' && $snmpV3 && in_array($securityLevel, ['authNoPriv', 'authPriv'], true)), 'nullable', Rule::in(['MD5', 'SHA', 'SHA256'])],
+            'snmp_auth_password' => [Rule::requiredIf($protocol === 'snmp' && $snmpV3 && in_array($securityLevel, ['authNoPriv', 'authPriv'], true) && blank($olt?->snmp_auth_password)), 'nullable', 'string', 'min:8', 'max:1000'],
+            'snmp_privacy_protocol' => [Rule::requiredIf($protocol === 'snmp' && $snmpV3 && $securityLevel === 'authPriv'), 'nullable', Rule::in(['DES', 'AES'])],
+            'snmp_privacy_password' => [Rule::requiredIf($protocol === 'snmp' && $snmpV3 && $securityLevel === 'authPriv' && blank($olt?->snmp_privacy_password)), 'nullable', 'string', 'min:8', 'max:1000'],
             'brand' => 'nullable|string|max:100',
             'model' => 'nullable|string|max:100',
             'firmware_version' => 'nullable|string|max:100',

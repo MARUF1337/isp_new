@@ -13,12 +13,23 @@ class OltDevice extends Model
     protected $fillable = [
         'name',
         'host',
+        'connection_protocol',
         'snmp_port',
         'web_protocol',
         'web_port',
         'telnet_port',
+        'web_username',
+        'web_password',
+        'telnet_username',
+        'telnet_password',
         'snmp_community',
         'snmp_version',
+        'snmp_username',
+        'snmp_security_level',
+        'snmp_auth_protocol',
+        'snmp_auth_password',
+        'snmp_privacy_protocol',
+        'snmp_privacy_password',
         'brand',
         'model',
         'firmware_version',
@@ -32,6 +43,10 @@ class OltDevice extends Model
     ];
 
     protected $casts = [
+        'web_password' => 'encrypted',
+        'telnet_password' => 'encrypted',
+        'snmp_auth_password' => 'encrypted',
+        'snmp_privacy_password' => 'encrypted',
         'snmp_port' => 'integer',
         'web_port' => 'integer',
         'telnet_port' => 'integer',
@@ -39,6 +54,14 @@ class OltDevice extends Model
         'is_online' => 'boolean',
         'last_connected_at' => 'datetime',
         'ports' => 'array',
+    ];
+
+    protected $hidden = [
+        'snmp_community',
+        'web_password',
+        'telnet_password',
+        'snmp_auth_password',
+        'snmp_privacy_password',
     ];
 
     public function zone(): \Illuminate\Database\Eloquent\Relations\BelongsTo
