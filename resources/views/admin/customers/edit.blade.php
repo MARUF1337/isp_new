@@ -57,6 +57,12 @@
             <div>
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">PPPoE Password</label>
                 <input type="text" name="pppoe_password" value="{{ old('pppoe_password', $customer->pppoe_password) }}" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm font-mono">
+                @if($customer->connection_type === 'pppoe')
+                    <label class="mt-2 flex items-center gap-2 text-xs">
+                        <input type="checkbox" name="sync_credentials" value="1">
+                        Re-sync existing username and password to MikroTik
+                    </label>
+                @endif
             </div>
             @if(auth()->user()->hasAnyRole(['admin', 'super-admin']))
                 <div>

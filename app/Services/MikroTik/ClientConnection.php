@@ -36,6 +36,37 @@ class ClientConnection
         return array_values(array_filter($rows, fn ($row) => ($row[$key] ?? null) === $customer->pppoe_username));
     }
 
+    public function updateCredentials(Customer $customer, bool $updatePassword): void
+    {
+        $api = $this->connect($customer);
+        try {
+            // The panel name may already differ after an older panel-only edit.
+            $tag = 'MINJU:'.$customer->customer_id;
+            $rows = $this->rows($api, '/ppp/secret/print', ['=.proplist=.id,name,comment'], ['?comment='.$tag]);
+            $secret = reset($rows);
+            if (!$customer->customer_id || count($rows) !== 1 || ($secret['comment'] ?? null) !== $tag) {
+                throw new MikroTikException('No unique managed PPPoE secret found. Check the MikroTik comment '.$tag.'.');
+            }
+
+            $fields = ['=.id='.$secret['.id']];
+            if (($secret['name'] ?? null) !== $customer->pppoe_username) {
+                $taken = $this->rows($api, '/ppp/secret/print', ['=.proplist=.id'], ['?name='.$customer->pppoe_username]);
+                if ($taken) {
+                    throw new MikroTikException('This PPPoE username is already in use on the router.');
+                }
+                $fields[] = '=name='.$customer->pppoe_username;
+            }
+            if ($updatePassword && filled($customer->pppoe_password)) {
+                $fields[] = '=password='.$customer->pppoe_password;
+            }
+            if (count($fields) > 1) {
+                $this->rows($api, '/ppp/secret/set', $fields);
+            }
+        } finally {
+            $api->disconnect();
+        }
+    }
+
     public function disconnect(Customer $customer): int
     {
         $api = $this->connect($customer);

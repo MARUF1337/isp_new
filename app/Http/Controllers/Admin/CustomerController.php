@@ -222,9 +222,33 @@ class CustomerController extends Controller
             $data['portal_password'] = Hash::make($request->input('portal_password'));
         }
         $this->ensureReusablePppoeUsername();
-        $customer->update($data);
+        if (!$request->filled('pppoe_password')) {
+            unset($data['pppoe_password']);
+        }
+        try {
+            $this->saveAccount($customer, $data, $request->boolean('sync_credentials'));
+        } catch (MikroTikException $error) {
+            return back()->with('error', $error->getMessage());
+        }
 
         return redirect()->route('admin.customers.show', $customer)->with('success', 'Customer updated.');
+    }
+
+    private function saveAccount(Customer $customer, array $data, bool $forcePassword = false): void
+    {
+        DB::transaction(function () use ($customer, $data, $forcePassword) {
+            $account = Customer::lockForUpdate()->findOrFail($customer->id);
+            $account->fill($data);
+            $sync = $account->connection_type === 'pppoe'
+                && ($forcePassword || $account->isDirty(['pppoe_username', 'pppoe_password']));
+            if ($sync && $account->isDirty('router_id')) {
+                throw new MikroTikException('Change the router separately from PPPoE credentials.');
+            }
+            $account->saveOrFail();
+            if ($sync) {
+                app(ClientConnection::class)->updateCredentials($account, $forcePassword || $account->wasChanged('pppoe_password'));
+            }
+        });
     }
 
     // ---- Router-facing actions ----
@@ -410,6 +434,14 @@ class CustomerController extends Controller
     {
         $data = $request->validate(['pppoe_password' => 'required|string|min:4|max:64']);
 
+        if ($customer->connection_type === 'pppoe') {
+            try {
+                $this->saveAccount($customer, $data, true);
+                return back()->with('success', 'PPPoE password updated on MikroTik.');
+            } catch (MikroTikException $error) {
+                return back()->with('error', $error->getMessage());
+            }
+        }
         $customer->update(['pppoe_password' => $data['pppoe_password']]);
         $res = $this->mikrotik->provisionCustomer($customer->fresh());
 

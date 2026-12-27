@@ -172,6 +172,32 @@ class PackageProfileTest extends TestCase
         $this->assertSame('expired',$client->fresh()->status);
     }
 
+    public function test_pppoe_edits_sync_managed_secret_and_roll_back_on_router_failure(): void
+    {
+        $client = $this->monthlyClient();
+        $client->update(['pppoe_username'=>'old', 'pppoe_password'=>'before']);
+        $api = \Mockery::mock(\App\Services\MikroTik\RouterOsApi::class);
+        $connection = \Mockery::mock(\App\Services\MikroTik\ClientConnection::class)
+            ->makePartial()->shouldAllowMockingProtectedMethods();
+        $connection->shouldReceive('connect')->andReturn($api);
+        $this->app->instance(\App\Services\MikroTik\ClientConnection::class, $connection);
+        $api->shouldReceive('disconnect')->times(3);
+        $done = [['!type'=>'!done']];
+        $secret = ['.id'=>'*7','comment'=>'MINJU:C-M'];
+        $api->shouldReceive('command')->with('/ppp/secret/print', ['=.proplist=.id,name,comment'], ['?comment=MINJU:C-M'])
+            ->times(3)->andReturn([$secret+['name'=>'old']], [$secret+['name'=>'new']]);
+        $api->shouldReceive('command')->with('/ppp/secret/print', ['=.proplist=.id'], ['?name=new'])->once()->andReturn($done);
+        $api->shouldReceive('command')->with('/ppp/secret/set', ['=.id=*7','=name=new','=password=after'], [])->once()->andReturn($done);
+        $api->shouldReceive('command')->with('/ppp/secret/set', ['=.id=*7','=password=after'], [])->once()->andReturn($done);
+        $api->shouldReceive('command')->with('/ppp/secret/set', ['=.id=*7','=password=failed'], [])->once()->andReturn([['!type'=>'!trap']]);
+        $data = $client->only('full_name','phone_primary','router_id','package_id') + ['pppoe_username'=>'new','pppoe_password'=>'after'];
+        $this->put(route('admin.customers.update',$client), $data)->assertSessionHas('success');
+        $this->assertSame('new', $client->fresh()->pppoe_username);
+        $this->put(route('admin.customers.update',$client), $data + ['sync_credentials'=>1])->assertSessionHas('success');
+        $this->post(route('admin.customers.change-password',$client), ['pppoe_password'=>'failed'])->assertSessionHas('error');
+        $this->assertSame('after', $client->fresh()->pppoe_password);
+    }
+
     public function test_live_traffic_mac_lock_and_disconnect_are_scoped_to_the_ppp_user(): void
     {
         $client = $this->monthlyClient();
