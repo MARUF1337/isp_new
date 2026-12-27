@@ -10,41 +10,49 @@
 
 /* Keep form controls consistent across admin pages, including edit forms. */
 @layer base {
-    :where(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]), select, textarea) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]),
+    select,
+    textarea {
         @apply box-border w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm outline-none transition;
         min-height: 2.5rem;
     }
 
-    :where(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]), select, textarea)::placeholder {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"])::placeholder,
+    textarea::placeholder {
         @apply text-gray-400;
     }
 
-    :where(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]), select, textarea):focus {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):focus,
+    select:focus,
+    textarea:focus {
         @apply border-primary-500 ring-2 ring-primary-500/20;
     }
 
-    :where(select) {
+    select {
         @apply cursor-pointer pr-9;
     }
 
-    :where(textarea) {
+    textarea {
         min-height: 6rem;
         resize: vertical;
     }
 
-    :where(input:disabled, select:disabled, textarea:disabled) {
+    input:disabled, select:disabled, textarea:disabled {
         @apply cursor-not-allowed bg-gray-100 text-gray-500 opacity-100;
     }
 
-    .dark :where(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]), select, textarea) {
+    .dark input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]),
+    .dark select,
+    .dark textarea {
         @apply border-gray-600 bg-gray-900 text-gray-100;
     }
 
-    .dark :where(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]), select, textarea)::placeholder {
+    .dark input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"])::placeholder,
+    .dark textarea::placeholder {
         @apply text-gray-500;
     }
 
-    .dark :where(input:disabled, select:disabled, textarea:disabled) {
+    .dark input:disabled, .dark select:disabled, .dark textarea:disabled {
         @apply bg-gray-800 text-gray-400;
     }
 }
