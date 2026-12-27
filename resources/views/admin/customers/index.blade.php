@@ -177,7 +177,7 @@
                                 @endphp
                                 <span class="px-2 py-0.5 rounded text-xs font-medium {{ $statusStyles[$displayStatus] ?? '' }}">{{ $displayStatus === 'suspended' ? 'Expired (Suspended)' : ucfirst(str_replace('_', ' ', $displayStatus)) }}</span>
                                 @if(in_array($customer->status, \App\Services\Billing\FullMonth::PORTAL_STATUSES, true))
-                                    <a class="renew-link" href="{{ route('admin.customers.renew-form', [$customer, 'online']) }}">Ren</a>
+                                    <a class="renew-link" href="{{ route('admin.customers.renew-form', [$customer, 'special']) }}">Renew</a>
                                 @endif
                             </td>
                             <td>

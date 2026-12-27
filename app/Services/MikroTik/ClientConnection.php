@@ -113,10 +113,18 @@ class ClientConnection
                     $traffic = $this->readTraffic($api, $customer);
                     if ($traffic['online']) {
                         $info['bytes'] = isset($traffic['download']) ? $traffic['download'] + $traffic['upload'] : null;
+                        $info['download'] = $traffic['download'] ?? null;
+                        $info['upload'] = $traffic['upload'] ?? null;
                     }
                 }
             } catch (MikroTikException) {
                 // Basic active-session fields remain useful without secret or counter access.
+            }
+            if ($info['bytes'] === null) {
+                $session = $customer->sessions()->where('router_id', $customer->router_id)->latest('id')->first();
+                if ($session) {
+                    $info['bytes'] = (int) $session->bytes_in + (int) $session->bytes_out;
+                }
             }
             return $info;
         } finally {

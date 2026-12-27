@@ -102,7 +102,7 @@
             statusCell.textContent = '● Live unavailable';
             statusCell.classList.remove('good');
         } finally {
-            setTimeout(refreshSession, 15000);
+            setTimeout(refreshSession, 3000);
         }
     }
     refreshSession();
@@ -118,6 +118,7 @@
     function draw() {
         if (!panel.open) return;
         const w = canvas.clientWidth, h = canvas.clientHeight, ratio = window.devicePixelRatio || 1;
+        if (!w || !h) return;
         canvas.width = w*ratio;
         canvas.height = h*ratio;
         const ctx = canvas.getContext('2d');
@@ -214,6 +215,7 @@
     }
     document.getElementById('show-traffic').onclick = () => {
         panel.showModal();
+        requestAnimationFrame(draw);
         clear('Connecting…');
         poll();
     };
