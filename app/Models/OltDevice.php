@@ -43,7 +43,7 @@ class OltDevice extends Model
 
     public function onus(): HasMany
     {
-        return $this->hasMany(OnuDevice::class);
+        return $this->hasMany(OnuDevice::class, 'olt_id');
     }
 
     public function scopeOnline($query)
