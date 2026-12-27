@@ -170,6 +170,16 @@ class ClientConnection
     private function readTraffic(RouterOsApi $api, Customer $customer): array
     {
         $ppp = $customer->connection_type === 'pppoe';
+        // The dynamic PPPoE interface exposes the same byte counters shown in
+        // WinBox. Prefer these cumulative counters for both the details page
+        // and the live graph; active-session stats are not available on every
+        // RouterOS version.
+        if ($ppp) {
+            $interface = $this->interfaceTraffic($api, $customer, '');
+            if (isset($interface['download'], $interface['upload']) || !$interface['online']) {
+                return $interface;
+            }
+        }
         $statsError = null;
         try {
             $sessions = $this->sessions($api, $customer, true);
@@ -224,6 +234,8 @@ class ClientConnection
         $row = collect($rows)->firstWhere('name', $binding['name']);
         if (is_numeric($row['tx-byte'] ?? null) && is_numeric($row['rx-byte'] ?? null)) {
             return ['online'=>true, 'session'=>$identity, 'time'=>microtime(true),
+                // RouterOS Tx is sent from the router to the client (download);
+                // Rx is received by the router from the client (upload).
                 'download'=>(int) $row['tx-byte'], 'upload'=>(int) $row['rx-byte']];
         }
 
