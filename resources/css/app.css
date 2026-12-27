@@ -8,51 +8,100 @@
         'Segoe UI Symbol', 'Noto Color Emoji';
 }
 
-/* Keep form controls consistent across admin pages, including edit forms. */
+/* Consistent, accessible form controls across admin pages. */
 @layer base {
     input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]),
     select,
     textarea {
-        @apply box-border w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm outline-none transition;
+        box-sizing: border-box;
+        width: 100%;
+        border: 1px solid #cbd5e1;
+        border-radius: .625rem;
+        background-color: #fff;
+        color: #111827;
+        padding: .625rem .75rem;
+        font-size: .875rem;
+        line-height: 1.4;
         min-height: 2.5rem;
+        box-shadow: 0 1px 2px rgb(15 23 42 / .05);
+        outline: none;
+        transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease;
     }
 
     input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"])::placeholder,
     textarea::placeholder {
-        @apply text-gray-400;
+        color: #9ca3af;
     }
 
     input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):focus,
     select:focus,
     textarea:focus {
-        @apply border-primary-500 ring-2 ring-primary-500/20;
+        border-color: #0ea5e9;
+        box-shadow: 0 0 0 3px rgb(14 165 233 / .18);
     }
 
     select {
-        @apply cursor-pointer pr-9;
+        cursor: pointer;
+        padding-right: 2.25rem;
+        appearance: none;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Cpath d='m5 7.5 5 5 5-5' stroke='%2364748b' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right .7rem center;
+        background-size: 1rem;
     }
 
     textarea {
-        min-height: 6rem;
+        min-height: 7rem;
         resize: vertical;
     }
 
     input:disabled, select:disabled, textarea:disabled {
-        @apply cursor-not-allowed bg-gray-100 text-gray-500 opacity-100;
+        cursor: not-allowed;
+        background-color: #f3f4f6;
+        color: #6b7280;
+        opacity: 1;
     }
 
     .dark input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]),
     .dark select,
     .dark textarea {
-        @apply border-gray-600 bg-gray-900 text-gray-100;
+        border-color: #475569;
+        background-color: #111827;
+        color: #f3f4f6;
     }
 
     .dark input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"])::placeholder,
     .dark textarea::placeholder {
-        @apply text-gray-500;
+        color: #6b7280;
     }
 
     .dark input:disabled, .dark select:disabled, .dark textarea:disabled {
-        @apply bg-gray-800 text-gray-400;
+        background-color: #1f2937;
+        color: #9ca3af;
+    }
+
+    .dark select {
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Cpath d='m5 7.5 5 5 5-5' stroke='%2394a3b8' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    }
+
+    select option {
+        color: #111827;
+        background: #fff;
+    }
+
+    .dark select option {
+        color: #f3f4f6;
+        background: #111827;
+    }
+
+    input[type="checkbox"], input[type="radio"] {
+        accent-color: #0284c7;
+    }
+
+    @media (max-width: 640px) {
+        input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]),
+        select, textarea {
+            font-size: 16px;
+        }
     }
 }
