@@ -711,6 +711,16 @@ class PackageProfileTest extends TestCase
         \Illuminate\Support\Facades\Http::assertSentCount(1);
     }
 
+    public function test_account_password_column_is_admin_only(): void
+    {
+        $client = $this->monthlyClient();
+        $client->update(['connection_type'=>'pppoe', 'pppoe_password'=>'sample<&pass']);
+        $url = route('admin.customers.index');
+        $this->get($url)->assertOk()->assertDontSee('sample<&pass');
+        auth()->user()->assignRole(\Spatie\Permission\Models\Role::findOrCreate('admin'));
+        $this->get($url)->assertOk()->assertSee('PPPoE Password')->assertSee('sample<&pass');
+    }
+
     public function test_account_windows_and_page_exports(): void
     {
         $this->travelTo(Carbon::parse('2028-01-31 12:00:00'));

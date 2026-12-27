@@ -29,6 +29,7 @@ async function exportVisibleAccounts(printPage) {
     const table = document.getElementById('accounts-page');
     if (!table) return alert('No accounts to export.');
     const rows = Array.from(table.rows, row => Array.from(row.cells).slice(1,-1)
+        .filter(cell => !cell.hasAttribute('data-private'))
         .map(cell => cell.innerText.replace(/\s+/g,' ').trim()));
     if (!printPage) {
         const data = rows.map(row => row.join('\t')).join('\n');

@@ -10,6 +10,7 @@
         'active', 'expired', 'left' => ucfirst($section).' Accounts', default => 'All Accounts',
     };
     $today = \App\Models\Package::calendarNow()->toDateString();
+    $showPasswords = auth()->user()->hasAnyRole(['admin', 'super-admin']);
 @endphp
 @include('admin.partials._page-header', ['title' => $title, 'subtitle' => 'PPPoE & Hotspot subscribers'])
 
@@ -40,6 +41,14 @@
 @endphp
 @push('styles')
 <style>
+#accounts-page {font-size:13px; white-space:nowrap; text-align:left}
+#accounts-page :is(th,td) {padding:3px 7px; height:29px}
+#accounts-page th {font-weight:600; height:34px}
+#accounts-page tbody tr:nth-child(odd) {background-color:#94a3b812}
+#accounts-page tbody tr:hover {background-color:#3985ed15}
+#accounts-page .credential {white-space:pre; font-family:monospace; user-select:all}
+#accounts-page .renew-link {background:#087fa0; color:white; padding:3px 6px; border-radius:3px; font-size:12px}
+@media print {#accounts-page [data-private] {display:none}}
 .account-fields {
     display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); align-items:end;
     gap:16px clamp(16px,2.8vw,54px); margin:12px -14px 18px; padding:18px 2.5%;
@@ -114,8 +123,7 @@
             <label>Search: <input type="search" name="search" value="{{ request('search') }}" enterkeyhint="search"></label>
         </div>
     </form>
-</section>
-<div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden">
+    <div class="overflow-hidden">
     @if($customers->isEmpty())
         @include('admin.partials._empty', ['message' => 'No customers found', 'icon' => 'users'])
     @else
@@ -123,45 +131,37 @@
             <table id="accounts-page" class="w-full text-sm">
                 <thead class="bg-gray-50 dark:bg-gray-700/50 text-gray-500"><tr>
                     <th><input type="checkbox" id="selectPage" aria-label="Select page"></th>
-                    <th class="text-left px-4 py-3 font-medium">Customer</th>
-                    <th class="text-left px-4 py-3 font-medium">PPPoE User</th>
-                    <th class="text-left px-4 py-3 font-medium">Package</th>
-                    <th class="text-left px-4 py-3 font-medium">Router</th>
-                    <th class="text-left px-4 py-3 font-medium">Phone</th>
-                    <th class="text-left px-4 py-3 font-medium">Monthly</th>
-                    <th class="text-left px-4 py-3 font-medium">Due</th>
-                    <th>Protocol</th><th>Last payment</th><th class="text-left px-4 py-3 font-medium">Expires</th>
-                    <th class="text-left px-4 py-3 font-medium">Status</th>
-                    <th class="text-right px-4 py-3 font-medium">Actions</th>
+                    <th>ID</th><th>C.ID</th>
+                    @if($showPasswords)<th data-private>PPPoE Password</th>@endif
+                    <th>Name</th><th>Mobile</th><th>Package</th><th>Protocol</th>
+                    <th>Bill</th><th>Balance</th><th>Exp Date</th><th>L.Pay Date</th>
+                    <th>B.Status</th><th>Act</th>
                 </tr></thead>
                 <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
                     @foreach($customers as $customer)
                         <tr class="hover:bg-gray-50 dark:hover:bg-gray-700/30">
                             <td><input form="bulkRenew" type="checkbox" name="ids[]" value="{{ $customer->id }}" data-expiry="{{ $pending ? null : $customer->expiration_date?->toDateString() }}" aria-label="Select {{ $customer->full_name }}"></td>
-                            <td class="px-4 py-3">
-                                <a href="{{ route('admin.customers.show', $customer) }}" class="font-medium text-gray-900 dark:text-white hover:text-sky-600">{{ $customer->full_name }}</a>
-                                <p class="text-xs text-gray-500">{{ $customer->customer_id }}</p>
-                            </td>
+                            <td>{{ $customer->customer_id ?: $customer->id }}</td>
                             <td class="px-4 py-3 font-mono text-xs"><a class="text-sky-600 hover:underline" href="{{ route('admin.customers.show', $customer) }}">{{ $customer->pppoe_username ?: $customer->customer_id }}</a></td>
-                            <td class="px-4 py-3">{{ $customer->package->name ?? '—' }}</td>
-                            <td class="px-4 py-3 text-xs text-gray-500">{{ $customer->router->name ?? '—' }}</td>
-                            <td class="px-4 py-3 text-xs">{{ $customer->phone_primary }}</td>
-                            <td class="px-4 py-3">৳{{ number_format($customer->monthly_bill, 0) }}</td>
-                            <td class="px-4 py-3">
-                                @if($customer->previous_due > 0)
-                                    <span class="text-rose-600 font-semibold">৳{{ number_format($customer->previous_due, 0) }}</span>
-                                @else
-                                    <span class="text-gray-400">—</span>
-                                @endif
-                            </td>
-                            <td>{{ strtoupper($customer->connection_type) }}</td><td>{{ $customer->last_payment_date }}</td><td class="px-4 py-3 text-xs">
-                                {{ $pending ? 'Awaiting renewal' : $customer->formattedExpiry('d M Y') }}
+                            @if($showPasswords)
+                                <td data-private class="credential">{{ $customer->connection_type === 'pppoe' && filled($customer->pppoe_password) ? $customer->pppoe_password : '—' }}</td>
+                            @endif
+                            <td><a href="{{ route('admin.customers.show', $customer) }}">{{ $customer->full_name }}</a></td>
+                            <td>{{ $customer->phone_primary }}</td>
+                            <td>{{ $customer->package->name ?? '—' }}</td>
+                            <td title="{{ $customer->router->name ?? '' }}">{{ $customer->connection_type }}</td>
+                            <td>{{ number_format($customer->monthly_bill, 2) }}</td>
+                            @php $balance = $customer->advance_balance - $customer->previous_due; @endphp
+                            <td @class(['text-rose-600 font-semibold' => $balance < 0])>{{ number_format($balance, 2) }}</td>
+                            <td>
+                                {{ $pending ? 'Awaiting renewal' : ($customer->formattedExpiry('d/m/y') ?: '—') }}
                                 @php $remaining = $customer->expiration_date ? (int) \Carbon\Carbon::parse($today)->diffInDays($customer->expiration_date, false) : null; @endphp
                                 @if(!$pending && $customer->status !== 'suspended' && $remaining !== null && $remaining <= 3 && $remaining >= 0)
                                     <span class="ml-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400">{{ $remaining }}d</span>
                                 @endif
                             </td>
-                            <td class="px-4 py-3">
+                            <td>{{ $customer->last_payment_date ? \Carbon\Carbon::parse($customer->last_payment_date)->format('d/m/y') : '—' }}</td>
+                            <td>
                                 @php
                                     $displayStatus = \App\Support\BillingAccounts::displayStatus($customer, $today);
                                     $statusStyles = [
@@ -176,11 +176,14 @@
                                     ];
                                 @endphp
                                 <span class="px-2 py-0.5 rounded text-xs font-medium {{ $statusStyles[$displayStatus] ?? '' }}">{{ $displayStatus === 'suspended' ? 'Expired (Suspended)' : ucfirst(str_replace('_', ' ', $displayStatus)) }}</span>
+                                @if(in_array($customer->status, \App\Services\Billing\FullMonth::PORTAL_STATUSES, true))
+                                    <a class="renew-link" href="{{ route('admin.customers.renew-form', [$customer, 'online']) }}">Ren</a>
+                                @endif
                             </td>
-                            <td class="px-4 py-3">
+                            <td>
                                 <div class="flex items-center justify-end gap-1">
-                                    <a href="{{ route('admin.customers.show', $customer) }}" class="p-2 rounded-md text-gray-400 hover:text-sky-600 hover:bg-sky-50 dark:hover:bg-sky-500/10" title="View"><i data-lucide="eye" class="w-4 h-4"></i></a>
-                                    <a href="{{ route('admin.customers.edit', $customer) }}" class="p-2 rounded-md text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700" title="Edit"><i data-lucide="pencil" class="w-4 h-4"></i></a>
+                                    <a href="{{ route('admin.customers.show', $customer) }}" class="p-1 rounded-md text-gray-400 hover:text-sky-600 hover:bg-sky-50 dark:hover:bg-sky-500/10" title="View"><i data-lucide="eye" class="w-4 h-4"></i></a>
+                                    <a href="{{ route('admin.customers.edit', $customer) }}" class="p-1 rounded-md text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700" title="Edit"><i data-lucide="pencil" class="w-4 h-4"></i></a>
                                 </div>
                             </td>
                         </tr>
@@ -191,8 +194,8 @@
         <div class="p-4 border-t border-gray-200 dark:border-gray-700">{{ $customers->links() }}</div>
     @endif
 </div>
+</section>
 @endsection
-
 @push('scripts')
 <script>
 document.getElementById('openSms')?.addEventListener('click', event => {
