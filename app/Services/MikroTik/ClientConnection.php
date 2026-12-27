@@ -170,13 +170,20 @@ class ClientConnection
     private function readTraffic(RouterOsApi $api, Customer $customer): array
     {
         $ppp = $customer->connection_type === 'pppoe';
+        $statsError = null;
         try {
             $sessions = $this->sessions($api, $customer, true);
         } catch (MikroTikException $error) {
-            if (!$ppp) {
-                throw $error;
-            }
+            $statsError = $error;
             $sessions = $this->sessions($api, $customer, false);
+        }
+        // Some RouterOS versions return an empty active list for `=stats=` even
+        // while the user is connected. Recheck without stats before reporting offline.
+        if (!$sessions && $ppp && !$statsError) {
+            $sessions = $this->sessions($api, $customer, false);
+        }
+        if (!$sessions && $ppp) {
+            return $this->interfaceTraffic($api, $customer, '');
         }
         $download = $upload = 0;
         $ids = [];
@@ -202,11 +209,15 @@ class ClientConnection
     private function interfaceTraffic(RouterOsApi $api, Customer $customer, string $session): array
     {
         // Match the live PPPoE binding, including custom interface names.
-        $bindings = $this->rows($api, '/interface/pppoe-server/print',
+        $bindings = $api->command('/interface/pppoe-server/print',
             ['=.proplist=.id,name,user'], ['?user='.$customer->pppoe_username]);
-        $binding = reset($bindings);
-        if (count($bindings) !== 1 || ($binding['user'] ?? null) !== $customer->pppoe_username || empty($binding['name'])) {
-            throw new MikroTikException('No unique PPPoE interface.');
+        if (!$bindings || RouterOsApi::isTrap($bindings)) {
+            throw new MikroTikException('PPPoE interface list unavailable.');
+        }
+        $bindings = array_values(array_filter($bindings, fn ($row) => ($row['user'] ?? null) === $customer->pppoe_username && !empty($row['name'])));
+        $binding = $bindings[0] ?? null;
+        if (!$binding) {
+            return ['online'=>false, 'session'=>'', 'time'=>microtime(true), 'download'=>0, 'upload'=>0];
         }
         $identity = 'interface:'.$session.':'.$binding['.id'];
         $rows = $api->command('/interface/print', ['=stats=', '=.proplist=.id,name,tx-byte,rx-byte'], ['?name='.$binding['name']]);
