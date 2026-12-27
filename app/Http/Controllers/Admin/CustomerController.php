@@ -379,7 +379,9 @@ class CustomerController extends Controller
     {
         abort_unless($customer->router && $customer->pppoe_username, 422);
         try {
-            return response()->json($connection->traffic($customer))->header('Cache-Control', 'no-store');
+            $info = $customer->connection_type === 'pppoe' && request()->boolean('info')
+                ? $connection->liveInfo($customer) : $connection->traffic($customer);
+            return response()->json($info)->header('Cache-Control', 'no-store');
         } catch (MikroTikException) {
             return response()->json(['message'=>'Live counters unavailable. Retrying…'], 503);
         }

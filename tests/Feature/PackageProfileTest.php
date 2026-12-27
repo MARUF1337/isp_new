@@ -184,8 +184,9 @@ class PackageProfileTest extends TestCase
         $done = [['!type'=>'!done']];
         foreach (['pppoe'=>'/ppp/secret', 'hotspot'=>'/ip/hotspot/user'] as $type=>$path) {
             $client->connection_type = $type;
-            $fields = ['=name=demo', '=comment=MINJU:C-M', '=profile=Plan', '=password=example', '=disabled=no'];
+            $fields = ['=name=demo', '=comment='.$client->routerComment(), '=profile=Plan', '=password=example', '=disabled=no'];
             if ($type === 'pppoe') {
+                $this->assertStringNotContainsString($client->customer_id, $client->routerComment());
                 $fields[] = '=service=pppoe';
             }
             $api->shouldReceive('command')->once()->with($path.'/print', [], ['?name=demo'])->andReturn($done);
@@ -206,6 +207,8 @@ class PackageProfileTest extends TestCase
         $api->shouldReceive('disconnect')->times(3);
         $done = [['!type'=>'!done']];
         $secret = ['.id'=>'*7','comment'=>'MINJU:C-M'];
+        $api->shouldReceive('command')->with('/ppp/secret/print', ['=.proplist=.id,name,comment'], ['?comment='.$client->routerComment()])
+            ->times(3)->andReturn($done);
         $api->shouldReceive('command')->with('/ppp/secret/print', ['=.proplist=.id,name,comment'], ['?comment=MINJU:C-M'])
             ->times(3)->andReturn([$secret+['name'=>'old']], [$secret+['name'=>'new']]);
         $api->shouldReceive('command')->with('/ppp/secret/print', ['=.proplist=.id'], ['?name=new'])->once()->andReturn($done);
@@ -240,7 +243,7 @@ class PackageProfileTest extends TestCase
         $this->getJson(route('admin.customers.traffic',$client))->assertOk()->assertJson(['online'=>false]);
         $secret = ['.id'=>'*3','name'=>'alice','comment'=>'MINJU:'.$client->customer_id];
         $locked = $secret + ['caller-id'=>$mac];
-        $api->shouldReceive('command')->with('/ppp/secret/print',['=.proplist=.id,name,comment,caller-id'],['?name=alice'])
+        $api->shouldReceive('command')->with('/ppp/secret/print',['=.proplist=.id,name,comment,caller-id,last-logged-out'],['?name=alice'])
             ->times(6)->andReturn([$secret],[$secret],[$locked],[$locked],[$secret],[array_merge($secret,['comment'=>'MINJU:other'])]);
         $api->shouldReceive('command')->with('/ppp/active/print',[],['?name=alice'])->twice()->andReturn([$session,$other]);
         foreach ([$mac,''] as $target) {
@@ -254,6 +257,28 @@ class PackageProfileTest extends TestCase
         $this->post(route('admin.customers.disconnect',$client))->assertSessionHas('success');
         $this->assertSame('active',$client->refresh()->status);
         $this->assertSame('2028-02-29',$client->expiration_date->toDateString());
+    }
+
+    public function test_live_info_works_without_a_cached_session(): void
+    {
+        $client = $this->monthlyClient();
+        $client->update(['pppoe_username'=>'110', 'status'=>'active']);
+        $api = \Mockery::mock(\App\Services\MikroTik\RouterOsApi::class);
+        $connection = \Mockery::mock(\App\Services\MikroTik\ClientConnection::class)
+            ->makePartial()->shouldAllowMockingProtectedMethods();
+        $connection->shouldReceive('connect')->andReturn($api);
+        $this->app->instance(\App\Services\MikroTik\ClientConnection::class, $connection);
+        $api->shouldReceive('disconnect')->twice();
+        $row = ['.id'=>'*1','name'=>'110','address'=>'10.0.0.5','caller-id'=>'AA:BB:CC:11:22:33','uptime'=>'3m'];
+        $api->shouldReceive('command')->with('/ppp/active/print', [], ['?name=110'])->twice()
+            ->andReturn([$row], [['!type'=>'!done']]);
+        $api->shouldReceive('command')->with('/ppp/secret/print', ['=.proplist=.id,name,comment,caller-id,last-logged-out'], ['?name=110'])
+            ->twice()->andReturn([['.id'=>'*2','name'=>'110','comment'=>$client->routerComment()]]);
+        $api->shouldReceive('command')->with('/ppp/active/print', ['=stats='], ['?name=110'])->once()->andReturn([$row+['bytes'=>'100/50']]);
+        $url = route('admin.customers.traffic', [$client, 'info'=>1]);
+        $this->get(route('admin.customers.show',$client))->assertOk()->assertSee('refreshSession()');
+        $this->getJson($url)->assertOk()->assertJson(['online'=>true,'mac'=>$row['caller-id'],'ip'=>$row['address'],'uptime'=>'3m','bytes'=>150]);
+        $this->getJson($url)->assertOk()->assertJson(['online'=>false,'mac'=>null,'ip'=>null]);
     }
 
     public function test_report_restores_missing_expiration_time(): void

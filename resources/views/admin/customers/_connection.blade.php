@@ -25,6 +25,34 @@
 <script>
 (() => {
     const panel = document.getElementById('traffic-panel');
+    @if($customer->connection_type === 'pppoe' && $customer->router && $customer->pppoe_username)
+    const statusCell = document.getElementById('live-status');
+    const setField = (id, value) => document.getElementById(id).textContent = value || '—';
+    async function refreshSession() {
+        try {
+            if (document.hidden) return;
+            const response = await fetch(@js(route('admin.customers.traffic', [$customer, 'info'=>1])), {
+                cache:'no-store', headers:{Accept:'application/json'}
+            });
+            if (!response.ok) throw new Error();
+            const info = await response.json();
+            statusCell.textContent = info.online ? '● Online' : '● Offline';
+            statusCell.classList.toggle('good', info.online);
+            setField('live-mac', info.mac);
+            setField('live-ip', info.ip || @js($customer->static_ip));
+            setField('live-uptime', info.uptime);
+            setField('live-data', info.bytes == null ? null : (info.bytes / 1048576).toFixed(2)+' MB');
+            if (info.lastLogout) setField('live-logout', info.lastLogout);
+            if (info.savedMac !== undefined) setField('saved-mac', info.savedMac);
+        } catch {
+            statusCell.textContent = '● Live unavailable';
+            statusCell.classList.remove('good');
+        } finally {
+            setTimeout(refreshSession, 15000);
+        }
+    }
+    refreshSession();
+    @endif
     const canvas = panel.querySelector('canvas');
     const state = document.getElementById('traffic-state');
     const down = document.getElementById('traffic-down');

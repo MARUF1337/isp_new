@@ -53,7 +53,7 @@ class ProvisioningService
             $existing = collect($rows)->first(fn ($row) => isset($row['.id']));
             $fields = ['=profile='.$profileName, '=password='.$customer->pppoe_password, '=disabled=no'];
             if ($existing) {
-                if ($pending && ($existing['comment'] ?? '') !== 'MINJU:'.$customer->customer_id) {
+                if (($pending || $customer->connection_type === 'pppoe') && !$customer->ownsRouterComment($existing['comment'] ?? null)) {
                     return ['ok' => false, 'message' => 'Username already exists on this router.'];
                 }
                 if (($existing['profile'] ?? '') === $profileName && ($existing['disabled'] ?? 'false') === 'false') {
@@ -65,7 +65,7 @@ class ProvisioningService
                     $fields[] = '=service=pppoe';
                 }
                 $result = $api->command($path.'/add', array_merge([
-                    '=name='.$username, '=comment=MINJU:'.$customer->customer_id,
+                    '=name='.$username, '=comment='.$customer->routerComment(),
                 ], $fields));
             }
 
@@ -105,7 +105,6 @@ class ProvisioningService
 
         $username = $customer->pppoe_username;
         $path = $customer->connection_type === 'pppoe' ? '/ppp/secret' : '/ip/hotspot/user';
-        $expectedComment = 'MINJU:' . $customer->customer_id;
 
         $rows = $api->command($path . '/print', [], ['?name=' . $username]) ?? [];
         $api->disconnect();
@@ -118,7 +117,7 @@ class ProvisioningService
         $comment = $row['comment'] ?? '';
 
         // SAFETY: never modify unmanaged users
-        if (!str_starts_with($comment, 'MINJU:')) {
+        if (!$customer->ownsRouterComment($comment)) {
             return ['ok' => false, 'message' => 'Refused: this router account is NOT managed by MINJU (no MINJU comment tag).'];
         }
 

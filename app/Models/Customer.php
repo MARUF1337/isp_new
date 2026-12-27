@@ -99,6 +99,18 @@ class Customer extends Model
         return $this->belongsTo(Reseller::class);
     }
 
+    public function routerComment(): string
+    {
+        return $this->connection_type === 'pppoe'
+            ? 'MINJU:'.substr(hash('sha256', 'pppoe:'.$this->customer_id), 0, 24)
+            : 'MINJU:'.$this->customer_id;
+    }
+
+    public function ownsRouterComment(?string $comment): bool
+    {
+        return filled($this->customer_id) && in_array($comment, [$this->routerComment(), 'MINJU:'.$this->customer_id], true);
+    }
+
     public function router(): BelongsTo
     {
         return $this->belongsTo(Router::class);

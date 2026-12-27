@@ -41,11 +41,15 @@ class ClientConnection
         $api = $this->connect($customer);
         try {
             // The panel name may already differ after an older panel-only edit.
-            $tag = 'MINJU:'.$customer->customer_id;
+            $tag = $customer->routerComment();
             $rows = $this->rows($api, '/ppp/secret/print', ['=.proplist=.id,name,comment'], ['?comment='.$tag]);
+            if (!$rows) {
+                $tag = 'MINJU:'.$customer->customer_id;
+                $rows = $this->rows($api, '/ppp/secret/print', ['=.proplist=.id,name,comment'], ['?comment='.$tag]);
+            }
             $secret = reset($rows);
             if (!$customer->customer_id || count($rows) !== 1 || ($secret['comment'] ?? null) !== $tag) {
-                throw new MikroTikException('No unique managed PPPoE secret found. Check the MikroTik comment '.$tag.'.');
+                throw new MikroTikException('No unique managed PPPoE secret found. Check the MikroTik account.');
             }
 
             $fields = ['=.id='.$secret['.id']];
@@ -77,6 +81,48 @@ class ClientConnection
                 $this->rows($api, $path, ['=.id='.$session['.id']]);
             }
             return count($sessions);
+        } finally {
+            $api->disconnect();
+        }
+    }
+
+    public function liveInfo(Customer $customer): array
+    {
+        $api = $this->connect($customer);
+        try {
+            $sessions = $this->sessions($api, $customer, false);
+            $current = $sessions[0] ?? [];
+            $info = [
+                'online' => (bool) $sessions,
+                'mac' => $current['caller-id'] ?? null,
+                'ip' => $current['address'] ?? null,
+                'uptime' => $current['uptime'] ?? null,
+                'bytes' => null,
+            ];
+            try {
+                $secret = $this->secret($api, $customer);
+                $info['savedMac'] = $secret['caller-id'] ?? '';
+                $info['lastLogout'] = $secret['last-logged-out'] ?? null;
+            } catch (MikroTikException) {
+                // Reading active sessions does not require access to the secret.
+            }
+            try {
+                if ($sessions) {
+                    $stats = $this->sessions($api, $customer, true);
+                    $bytes = 0;
+                    foreach ($stats as $row) {
+                        $pair = preg_split('~[/,\s]+~', trim($row['bytes'] ?? ''));
+                        if (!is_numeric($pair[0]) || !is_numeric($pair[1] ?? null)) {
+                            return $info;
+                        }
+                        $bytes += (int) $pair[0] + (int) $pair[1];
+                    }
+                    $info['bytes'] = $stats ? $bytes : null;
+                }
+            } catch (MikroTikException) {
+                // Basic active-session fields remain useful without secret or counter access.
+            }
+            return $info;
         } finally {
             $api->disconnect();
         }
@@ -116,11 +162,11 @@ class ClientConnection
 
     private function secret(RouterOsApi $api, Customer $customer): array
     {
-        $rows = $this->rows($api, '/ppp/secret/print', ['=.proplist=.id,name,comment,caller-id'],
+        $rows = $this->rows($api, '/ppp/secret/print', ['=.proplist=.id,name,comment,caller-id,last-logged-out'],
             ['?name='.$customer->pppoe_username]);
         $row = reset($rows);
         if (count($rows) !== 1 || ($row['name'] ?? null) !== $customer->pppoe_username
-            || ($row['comment'] ?? null) !== 'MINJU:'.$customer->customer_id) {
+            || !$customer->ownsRouterComment($row['comment'] ?? null)) {
             throw new MikroTikException('No matching managed PPPoE account.');
         }
         return $row;

@@ -136,11 +136,11 @@
             </td></tr>
             <tr><th>Saved MAC:</th><td colspan="2"><span id="saved-mac">{{ $customer->mac_address ?: '—' }}</span></td></tr>
             <tr><th>Device/Vendor:</th><td colspan="2">{{ $onu?->model ?? '—' }}</td></tr>
-            <tr><th>Active MAC:</th><td colspan="2">{{ $activeSession?->mac_address ?: ($activeSession?->caller_id ?: '—') }}</td></tr>
-            <tr><th>IP Address:</th><td colspan="2"><b>{{ $activeSession?->ip_address ?: ($customer->static_ip ?: '—') }}</b></td></tr>
-            <tr><th>Uptime:</th><td>{{ $activeSession?->formatted_uptime ?? '—' }}</td><td class="{{ $online ? 'good' : '' }}">● {{ $online ? 'Online' : 'Offline' }}</td></tr>
-            <tr><th>Last Logout:</th><td colspan="2">{{ $lastLogout?->format('d-m-y h:i A') ?? '—' }}</td></tr>
-            <tr><th>Data Used:</th><td colspan="2">{{ $activeSession ? number_format(($activeSession->bytes_in + $activeSession->bytes_out)/1048576, 2).' MB' : '—' }}</td></tr>
+            <tr><th>Active MAC:</th><td id="live-mac" colspan="2">{{ $activeSession?->mac_address ?: ($activeSession?->caller_id ?: '—') }}</td></tr>
+            <tr><th>IP Address:</th><td id="live-ip" colspan="2"><b>{{ $activeSession?->ip_address ?: ($customer->static_ip ?: '—') }}</b></td></tr>
+            <tr><th>Uptime:</th><td id="live-uptime">{{ $activeSession?->formatted_uptime ?? '—' }}</td><td id="live-status" class="{{ $online ? 'good' : '' }}">● {{ $online ? 'Online' : 'Offline' }}</td></tr>
+            <tr><th>Last Logout:</th><td id="live-logout" colspan="2">{{ $lastLogout?->format('d-m-y h:i A') ?? '—' }}</td></tr>
+            <tr><th>Data Used:</th><td id="live-data" colspan="2">{{ $activeSession ? number_format(($activeSession->bytes_in + $activeSession->bytes_out)/1048576, 2).' MB' : '—' }}</td></tr>
         </table>
         <footer>
             <button type="button" id="show-traffic">User Traffic</button>
