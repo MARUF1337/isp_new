@@ -8,6 +8,10 @@ return new class extends Migration
 {
     public function up(): void
     {
+        if (Schema::hasColumn('invoices', 'service_expires_at')) {
+            return;
+        }
+
         Schema::table('invoices', fn (Blueprint $table) => $table->dateTime('service_expires_at')->nullable());
     }
 

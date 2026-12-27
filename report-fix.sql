@@ -2,6 +2,14 @@ USE minjuisp;
 
 SET @ddl = IF(EXISTS (
     SELECT 1 FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'invoices' AND column_name = 'service_expires_at'
+), 'SELECT 1', 'ALTER TABLE invoices ADD COLUMN service_expires_at DATETIME NULL');
+PREPARE repair FROM @ddl;
+EXECUTE repair;
+DEALLOCATE PREPARE repair;
+
+SET @ddl = IF(EXISTS (
+    SELECT 1 FROM information_schema.columns
     WHERE table_schema = DATABASE() AND table_name = 'customers' AND column_name = 'pop_user_id'
 ), 'SELECT 1', 'ALTER TABLE customers ADD COLUMN pop_user_id BIGINT UNSIGNED NULL, ADD INDEX customers_pop_user_id_index (pop_user_id)');
 PREPARE repair FROM @ddl;
