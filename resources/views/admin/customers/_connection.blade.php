@@ -28,6 +28,11 @@
     @if($customer->connection_type === 'pppoe' && $customer->router && $customer->pppoe_username)
     const statusCell = document.getElementById('live-status');
     const setField = (id, value) => document.getElementById(id).textContent = value || '—';
+    function formatUsage(bytes) {
+        if (bytes == null) return '—';
+        const unit = Math.min(4, Math.floor(Math.log(Math.max(1, bytes)) / Math.log(1024)));
+        return (bytes / 1024 ** unit).toFixed(unit ? 2 : 0) + ' ' + ['B','KB','MB','GB','TB'][unit];
+    }
     async function refreshSession() {
         try {
             if (document.hidden) return;
@@ -40,8 +45,8 @@
             statusCell.classList.toggle('good', info.online);
             setField('live-mac', info.mac);
             setField('live-ip', info.ip || @js($customer->static_ip));
-            setField('live-uptime', info.uptime);
-            setField('live-data', info.bytes == null ? null : (info.bytes / 1048576).toFixed(2)+' MB');
+            setField('live-uptime', info.uptime?.replace(/([wdhms])(?=\d)/g, '$1 '));
+            setField('live-data', formatUsage(info.bytes));
             if (info.lastLogout) setField('live-logout', info.lastLogout);
             if (info.savedMac !== undefined) setField('saved-mac', info.savedMac);
         } catch {
@@ -73,7 +78,8 @@
         const top = Math.ceil(peak*1.08/step)*step;
         const bottom = h-26, left = 78, right = w-9;
         const y = rate => bottom-(bottom-12)*rate/top;
-        const x = age => right-(right-left)*age/60;
+        const windowSeconds = Math.min(60, Math.max(10, Math.ceil(((samples.at(-1)?.time || 0)-(samples[0]?.time || 0))/10)*10));
+        const x = age => right-(right-left)*age/windowSeconds;
         ctx.font = '11px system-ui';
         ctx.fillStyle = '#a6bad5';
         ctx.textAlign = 'right';
@@ -82,7 +88,7 @@
             ctx.fillText(i ? speed(value) : '0',left-9,y(value)+4);
             ctx.fillRect(left,y(value),right-left,0.15);
         }
-        for(const t of [60,40,20,0]) ctx.fillText(t ? '−'+t+'s' : 'Now',x(t)+ (t?12:0),h-5);
+        for(const t of [windowSeconds,Math.round(windowSeconds*2/3),Math.round(windowSeconds/3),0]) ctx.fillText(t ? '−'+t+'s' : 'Now',x(t)+ (t?12:0),h-5);
         if(!samples.length) return;
         const last = samples[samples.length-1];
         for(const [key,color] of [['download','#37e0bb'],['upload','#97a9ff']]){
@@ -132,6 +138,7 @@
                     data.download<previous.download || data.upload<previous.upload) clear('Connected · Measuring…');
                 else {
                     const point = {time:data.time,download:(data.download-previous.download)*8/elapsed,upload:(data.upload-previous.upload)*8/elapsed};
+                    if (!samples.length) samples.push({...point, time:previous.time});
                     samples.push(point);
                     while(point.time-samples[0].time>60) samples.shift();
                     down.textContent = speed(point.download);
@@ -142,9 +149,13 @@
                 previous = data;
             }
         } catch {
-            if(!signal.aborted) clear('Cannot read traffic · Retrying…');
+            if(!signal.aborted) {
+                previous = null;
+                down.textContent = up.textContent = '—';
+                state.textContent = 'Cannot read traffic · Retrying…';
+            }
         } finally {
-            if(!signal.aborted) timer = setTimeout(poll, previous ? 2000 : 5000);
+            if(!signal.aborted) timer = setTimeout(poll, previous ? 1500 : 5000);
         }
     }
     document.getElementById('show-traffic').onclick = () => {
@@ -176,7 +187,7 @@
             action = result.mac ? 'unbind' : 'bind';
             lock.textContent = result.mac ? 'Unbind MAC' : 'Bind MAC';
             lock.title = result.mac || 'Lock to the active PPPoE MAC';
-            if(change && result.mac) document.getElementById('saved-mac').textContent = result.mac;
+            if(change) document.getElementById('saved-mac').textContent = result.mac || '—';
         } catch(error) {
             action = '';
             lock.textContent = 'Retry MAC';

@@ -108,16 +108,10 @@ class ClientConnection
             }
             try {
                 if ($sessions) {
-                    $stats = $this->sessions($api, $customer, true);
-                    $bytes = 0;
-                    foreach ($stats as $row) {
-                        $pair = preg_split('~[/,\s]+~', trim($row['bytes'] ?? ''));
-                        if (!is_numeric($pair[0]) || !is_numeric($pair[1] ?? null)) {
-                            return $info;
-                        }
-                        $bytes += (int) $pair[0] + (int) $pair[1];
+                    $traffic = $this->readTraffic($api, $customer);
+                    if ($traffic['online']) {
+                        $info['bytes'] = $traffic['download'] + $traffic['upload'];
                     }
-                    $info['bytes'] = $stats ? $bytes : null;
                 }
             } catch (MikroTikException) {
                 // Basic active-session fields remain useful without secret or counter access.
@@ -132,32 +126,61 @@ class ClientConnection
     {
         $api = $this->connect($customer);
         try {
-            $sessions = $this->sessions($api, $customer, true);
-            $download = $upload = 0;
-            $ids = [];
-            foreach ($sessions as $row) {
-                $ids[] = $row['session-id'] ?? $row['.id'];
-                if ($customer->connection_type === 'pppoe') {
-                    // PPP reports router TX first, then router RX.
-                    $pair = preg_split('~[/,\s]+~', trim($row['bytes'] ?? ''));
-                    $down = $pair[0] ?? null;
-                    $up = $pair[1] ?? null;
-                } else {
-                    $down = $row['bytes-out'] ?? null;
-                    $up = $row['bytes-in'] ?? null;
-                }
-                if (!is_numeric($down) || !is_numeric($up)) {
-                    throw new MikroTikException('Traffic counters unavailable.');
-                }
-                $download += (int) $down;
-                $upload += (int) $up;
-            }
-            sort($ids);
-            return ['online'=>(bool) $ids, 'session'=>implode('|', $ids), 'time'=>microtime(true),
-                'download'=>$download, 'upload'=>$upload];
+            return $this->readTraffic($api, $customer);
         } finally {
             $api->disconnect();
         }
+    }
+
+    private function readTraffic(RouterOsApi $api, Customer $customer): array
+    {
+        $ppp = $customer->connection_type === 'pppoe';
+        try {
+            $sessions = $this->sessions($api, $customer, true);
+        } catch (MikroTikException $error) {
+            if (!$ppp) {
+                throw $error;
+            }
+            $sessions = $this->sessions($api, $customer, false);
+        }
+        $download = $upload = 0;
+        $ids = [];
+        foreach ($sessions as $row) {
+            $ids[] = $row['session-id'] ?? $row['.id'];
+            $pair = preg_split('~[/,\s]+~', trim($row['bytes'] ?? ''));
+            $down = $row['bytes-out'] ?? ($ppp ? $pair[0] : null);
+            $up = $row['bytes-in'] ?? ($ppp ? ($pair[1] ?? null) : null);
+            if (!is_numeric($down) || !is_numeric($up)) {
+                if ($ppp && count($sessions) === 1) {
+                    return $this->interfaceTraffic($api, $customer, $ids[0]);
+                }
+                throw new MikroTikException('Traffic counters unavailable.');
+            }
+            $download += (int) $down;
+            $upload += (int) $up;
+        }
+        sort($ids);
+        return ['online'=>(bool) $ids, 'session'=>implode('|', $ids), 'time'=>microtime(true),
+            'download'=>$download, 'upload'=>$upload];
+    }
+
+    private function interfaceTraffic(RouterOsApi $api, Customer $customer, string $session): array
+    {
+        // Match the live PPPoE binding, including custom interface names.
+        $bindings = $this->rows($api, '/interface/pppoe-server/print',
+            ['=.proplist=.id,name,user'], ['?user='.$customer->pppoe_username]);
+        $binding = reset($bindings);
+        if (count($bindings) !== 1 || ($binding['user'] ?? null) !== $customer->pppoe_username || empty($binding['name'])) {
+            throw new MikroTikException('No unique PPPoE interface.');
+        }
+        $rows = $this->rows($api, '/interface/print', ['=.proplist=.id,name,tx-byte,rx-byte'], ['?name='.$binding['name']]);
+        $row = reset($rows);
+        if (count($rows) !== 1 || ($row['name'] ?? null) !== $binding['name']
+            || !is_numeric($row['tx-byte'] ?? null) || !is_numeric($row['rx-byte'] ?? null)) {
+            throw new MikroTikException('Interface counters unavailable.');
+        }
+        return ['online'=>true, 'session'=>'interface:'.$session.':'.$row['.id'], 'time'=>microtime(true),
+            'download'=>(int) $row['tx-byte'], 'upload'=>(int) $row['rx-byte']];
     }
 
     private function secret(RouterOsApi $api, Customer $customer): array

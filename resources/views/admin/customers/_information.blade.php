@@ -30,6 +30,12 @@
 .client-grid footer .gold{background:#594f36;color:#ffce68}
 .client-grid footer .green{background:#2d554d;color:#6ce7b8}
 .client-grid footer .gray{background:#485563;color:#e0e7ee}
+.server-card td {font-variant-numeric:tabular-nums}
+.server-card #live-ip,.server-card td :is(button,a) {color:#549bff}
+.server-card #live-status {font-size:12px}
+.server-card footer #mac-lock {background:#303f5c;color:#72abff}
+.server-card .credential {white-space:pre-wrap;user-select:all}
+@media print {.server-card .credential {display:none}}
 .client-grid .onu{grid-column:span 2}
 .client-grid .onu dl{display:grid;grid-template-columns:1.25fr 1fr 1fr}
 .client-grid .onu dl div{display:grid;grid-template-columns:36% 1fr;border:1px solid #46525e}
@@ -123,33 +129,37 @@
             @endunless
         </footer>
     </article>
-    <article>
+    <article class="server-card">
         <h2>Server Information</h2>
         <table>
             <tr><th>Server:</th><td colspan="2">{{ $customer->router?->name ?? '—' }}</td></tr>
             <tr><th>Username:</th><td colspan="2"><b>{{ $customer->pppoe_username ?: '—' }}</b></td></tr>
-            <tr><th>Password:</th><td colspan="2" x-data="{visible:false}">
-                @if($customer->pppoe_password)
-                    <span x-show="!visible">••••••••</span><span x-cloak x-show="visible">{{ $customer->pppoe_password }}</span>
-                    <button @click="visible=!visible" :aria-pressed="visible" aria-label="Show or hide password"><i data-lucide="eye"></i></button>
+            <tr><th>Password:</th><td colspan="2">
+                @if(filled($customer->pppoe_password))
+                    <b class="credential">{{ $customer->pppoe_password }}</b>
                 @else — @endif
+                @unless($pending)
+                    <button type="button" style="float:right" title="Change password" onclick="openModal('passwordModal')"><i data-lucide="key-round"></i></button>
+                @endunless
             </td></tr>
-            <tr><th>Saved MAC:</th><td colspan="2"><span id="saved-mac">{{ $customer->mac_address ?: '—' }}</span></td></tr>
+            <tr><th>Saved MAC:</th><td colspan="2"><b id="saved-mac">{{ $customer->mac_address ?: '—' }}</b>
+                <a style="float:right" href="{{ $edit }}#mac-address" title="Edit MAC"><i data-lucide="list"></i></a>
+            </td></tr>
             <tr><th>Device/Vendor:</th><td colspan="2">{{ $onu?->model ?? '—' }}</td></tr>
             <tr><th>Active MAC:</th><td id="live-mac" colspan="2">{{ $activeSession?->mac_address ?: ($activeSession?->caller_id ?: '—') }}</td></tr>
-            <tr><th>IP Address:</th><td id="live-ip" colspan="2"><b>{{ $activeSession?->ip_address ?: ($customer->static_ip ?: '—') }}</b></td></tr>
-            <tr><th>Uptime:</th><td id="live-uptime">{{ $activeSession?->formatted_uptime ?? '—' }}</td><td id="live-status" class="{{ $online ? 'good' : '' }}">● {{ $online ? 'Online' : 'Offline' }}</td></tr>
-            <tr><th>Last Logout:</th><td id="live-logout" colspan="2">{{ $lastLogout?->format('d-m-y h:i A') ?? '—' }}</td></tr>
-            <tr><th>Data Used:</th><td id="live-data" colspan="2">{{ $activeSession ? number_format(($activeSession->bytes_in + $activeSession->bytes_out)/1048576, 2).' MB' : '—' }}</td></tr>
+            <tr><th>IP Address:</th><td id="live-ip" style="font-weight:600"><b>{{ $activeSession?->ip_address ?: ($customer->static_ip ?: '—') }}</b></td><td>
+                <button type="button" title="User Traffic" onclick="document.getElementById('show-traffic').click()"><i data-lucide="signal"></i></button>
+            </td></tr>
+            <tr><th>Uptime:</th><td id="live-uptime" style="font-weight:600">{{ $activeSession?->formatted_uptime ?? '—' }}</td><td id="live-status" class="{{ $online ? 'good' : '' }}">● {{ $online ? 'Online' : 'Offline' }}</td></tr>
+            <tr><th>Last Logout:</th><td id="live-logout" style="font-weight:600" colspan="2">{{ $lastLogout?->format('d-m-y h:i A') ?? '—' }}</td></tr>
+            <tr><th>Data Used:</th><td id="live-data" style="font-weight:600" colspan="2">{{ $activeSession ? number_format(($activeSession->bytes_in + $activeSession->bytes_out)/1048576, 2).' MB' : '—' }}</td></tr>
         </table>
         <footer>
             <button type="button" id="show-traffic">User Traffic</button>
             @if($customer->connection_type === 'pppoe')
                 <button type="button" id="mac-lock" disabled>Checking MAC…</button>
             @endif
-            <a href="{{ $edit }}#mac-address">Edit MAC</a>
             @unless($pending)
-                <button class="gray" onclick="openModal('passwordModal')">Password</button>
                 <form method="post" action="{{ route('admin.customers.disconnect',$customer) }}" onsubmit="return confirm('Disconnect this session? PPPoE can reconnect automatically.')">@csrf<button class="red">Disconnect</button></form>
             @endunless
         </footer>

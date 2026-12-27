@@ -259,6 +259,29 @@ class PackageProfileTest extends TestCase
         $this->assertSame('2028-02-29',$client->expiration_date->toDateString());
     }
 
+    public function test_graph_uses_pppoe_interface_when_session_has_no_counters(): void
+    {
+        $client = $this->monthlyClient();
+        $client->update(['pppoe_username'=>'110', 'pppoe_password'=>'test<&123','status'=>'active']);
+        $this->get(route('admin.customers.show',$client))->assertOk()
+            ->assertSee('<b class="credential">test&lt;&amp;123</b>', false)->assertSee('show-traffic');
+        $api = \Mockery::mock(\App\Services\MikroTik\RouterOsApi::class);
+        $connection = \Mockery::mock(\App\Services\MikroTik\ClientConnection::class)
+            ->makePartial()->shouldAllowMockingProtectedMethods();
+        $connection->shouldReceive('connect')->andReturn($api);
+        $this->app->instance(\App\Services\MikroTik\ClientConnection::class, $connection);
+        $api->shouldReceive('disconnect')->twice();
+        $api->shouldReceive('command')->with('/ppp/active/print', ['=stats='], ['?name=110'])
+            ->twice()->andReturn([['.id'=>'*1','name'=>'110']]);
+        $api->shouldReceive('command')->with('/interface/pppoe-server/print', ['=.proplist=.id,name,user'], ['?user=110'])
+            ->twice()->andReturn([['.id'=>'*2','name'=>'client-link','user'=>'110']], [['.id'=>'*3','name'=>'other','user'=>'111']]);
+        $api->shouldReceive('command')->with('/interface/print', ['=.proplist=.id,name,tx-byte,rx-byte'], ['?name=client-link'])
+            ->once()->andReturn([['.id'=>'*2','name'=>'client-link','tx-byte'=>'5000','rx-byte'=>'800']]);
+        $url = route('admin.customers.traffic',$client);
+        $this->getJson($url)->assertOk()->assertJson(['online'=>true,'download'=>5000,'upload'=>800]);
+        $this->getJson($url)->assertStatus(503);
+    }
+
     public function test_live_info_works_without_a_cached_session(): void
     {
         $client = $this->monthlyClient();
