@@ -112,7 +112,7 @@ class ClientConnection
                 if ($sessions) {
                     $traffic = $this->readTraffic($api, $customer);
                     if ($traffic['online']) {
-                        $info['bytes'] = isset($traffic['download']) ? $traffic['download'] + $traffic['upload'] : null;
+                        $info['bytes'] = isset($traffic['download'], $traffic['upload']) ? $traffic['download'] + $traffic['upload'] : null;
                         $info['download'] = $traffic['download'] ?? null;
                         $info['upload'] = $traffic['upload'] ?? null;
                     }

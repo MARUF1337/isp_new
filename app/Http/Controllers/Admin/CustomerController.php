@@ -413,7 +413,7 @@ class CustomerController extends Controller
     {
         abort_unless($customer->router && $customer->pppoe_username, 422);
         try {
-            $info = $customer->connection_type === 'pppoe' && request()->boolean('info')
+            $info = request()->boolean('info')
                 ? $connection->liveInfo($customer) : $connection->traffic($customer);
             return response()->json($info)->header('Cache-Control', 'no-store');
         } catch (MikroTikException) {

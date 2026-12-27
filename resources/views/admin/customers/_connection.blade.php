@@ -67,7 +67,7 @@
         }
     };
     const panel = document.getElementById('traffic-panel');
-    @if($customer->connection_type === 'pppoe' && $customer->router && $customer->pppoe_username)
+    @if($customer->router && $customer->pppoe_username)
     const statusCell = document.getElementById('live-status');
     const setField = (id, value) => document.getElementById(id).textContent = value || '—';
     function formatUsage(bytes) {
