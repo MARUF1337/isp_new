@@ -9,13 +9,42 @@
         <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden">
             <div class="border-b border-gray-200 dark:border-gray-700 px-4 pt-3">
                 <div class="flex gap-4 overflow-x-auto">
-                    @php $sections = ['invoices' => 'Invoices', 'payments' => 'Payments', 'sessions' => 'Sessions', 'transactions' => 'Transactions']; @endphp
+                    @php $sections = ['invoices' => 'Invoices', 'wallet'=>'Recharge History', 'macs'=>'MAC History', 'payments' => 'Payments', 'sessions' => 'Sessions', 'transactions' => 'Transactions']; @endphp
                     @foreach($sections as $key => $label)
                         <button id="history-{{ $key }}" onclick="showTab('{{ $key }}', this)" class="pb-3 text-sm font-medium border-b-2 {{ $loop->first ? 'border-sky-600 text-sky-600' : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300' }} whitespace-nowrap">{{ $label }}</button>
                     @endforeach
                 </div>
             </div>
 
+            @foreach(['wallet'=>$wallet, 'macs'=>$macHistory] as $key=>$items)
+                <div id="tab-{{ $key }}" class="tabpane hidden overflow-x-auto p-4">
+                    <table class="w-full text-sm text-left">
+                        <thead><tr>
+                        @foreach($key==='wallet' ? ['Date','Action','Method','Amount','Balance','Remarks'] : ['First seen','MAC','Vendor','IP','Disconnected'] as $heading)
+                            <th>{{ $heading }}</th>
+                        @endforeach
+                        </tr></thead>
+                        <tbody>
+                        @forelse($items as $entry)
+                            <tr class="border-t">
+                            @if($key==='wallet')
+                                <td class="py-3">{{ $entry->created_at }}</td><td>{{ ucfirst($entry->type) }} · {{ $entry->category }}</td>
+                                <td>{{ $entry->payment?->payment_method ?? $entry->description }}</td><td>{{ $entry->amount }}</td>
+                                <td>{{ $entry->balance_after }}</td><td>{{ $entry->notes ?: $entry->payment?->notes }}</td>
+                            @else
+                                <td class="py-3">{{ $entry->connected_at }}</td><td>{{ $entry->mac_address }}</td>
+                                <td>{{ \App\Models\CustomerSession::vendor($entry->mac_address) }}</td><td>{{ $entry->ip_address }}</td>
+                                <td>{{ $entry->disconnected_at ?? 'Active' }}</td>
+                            @endif
+                            </tr>
+                        @empty
+                            <tr><td colspan="5">No history yet.</td></tr>
+                        @endforelse
+                        </tbody>
+                    </table>
+                    {{ $items->links() }}
+                </div>
+            @endforeach
             <div id="tab-invoices" class="tabpane">
                 @include('admin.customers._invoices')
             </div>
@@ -132,13 +161,17 @@
 <div id="rechargeModal" class="modal hidden fixed inset-0 z-50 flex items-center justify-center p-4">
     <div class="absolute inset-0 bg-black/50" onclick="closeModal('rechargeModal')"></div>
     <div class="relative bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 max-w-md w-full p-6">
-        <h3 class="font-semibold text-gray-900 dark:text-white mb-1">Recharge (Advance)</h3>
-        <p class="text-xs text-gray-500 mb-4">Adds to advance balance — expiry unchanged.</p>
+        <h3 class="font-semibold text-gray-900 dark:text-white mb-1">Recharge Balance</h3>
+        <p class="text-sm mb-4">Client ID {{ $customer->customer_id }} · Balance {{ $customer->advance_balance }} BDT</p>
         <form method="POST" action="{{ route('admin.customers.recharge', $customer) }}" class="space-y-3">
             @csrf
+            <fieldset class="flex gap-4" onchange="const renew=this.form.renew_now; renew.disabled=event.target.value==='debit'; if(renew.disabled) renew.checked=false">
+                <label><input type="radio" name="action" value="credit" checked> Credit</label>
+                <label><input type="radio" name="action" value="debit"> Debit</label>
+            </fieldset>
             <div>
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Amount (BDT)</label>
-                <input type="number" name="amount" min="1" step="0.01" required class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+                <label>Amount (BDT)</label>
+                <input type="number" name="amount" min="0.01" step="0.01" required class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
             </div>
             <div>
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Method</label>
@@ -146,8 +179,13 @@
                     @foreach(['cash', 'bkash', 'nagad', 'rocket', 'bank_transfer', 'other'] as $m)<option value="{{ $m }}">{{ ucfirst($m) }}</option>@endforeach
                 </select>
             </div>
+            <label class="block">Transaction Remarks *
+                <textarea required maxlength="500" name="notes" class="w-full rounded-lg dark:bg-gray-900"></textarea>
+            </label>
+            <label class="block"><input type="checkbox" name="send_sms" value="1"> Send SMS</label>
+            <label class="block"><input type="checkbox" name="renew_now" value="1"> Renew Now</label>
             <div class="flex gap-2 pt-2">
-                <button type="submit" class="flex-1 px-4 py-2.5 bg-sky-600 text-white text-sm font-medium rounded-lg hover:bg-sky-700">Confirm Recharge</button>
+                <button type="submit" class="flex-1 rounded-lg bg-sky-600 text-white py-2">Confirm Recharge</button>
                 <button type="button" onclick="closeModal('rechargeModal')" class="px-4 py-2.5 text-sm text-gray-500 hover:text-gray-700">Cancel</button>
             </div>
         </form>
@@ -214,6 +252,11 @@ function showTab(name, btn) {
     document.querySelectorAll('[onclick^="showTab"]').forEach(b => { b.classList.remove('border-sky-600', 'text-sky-600'); b.classList.add('border-transparent', 'text-gray-500'); });
     btn.classList.add('border-sky-600', 'text-sky-600'); btn.classList.remove('border-transparent', 'text-gray-500');
 }
+@if(request()->has('mac_page'))
+openHistory('macs');
+@elseif(request()->has('wallet_page'))
+openHistory('wallet');
+@endif
 document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.modal').forEach(m => m.classList.add('hidden')); });
 </script>
 @endpush

@@ -32,6 +32,12 @@ class PackageProfileTest extends TestCase
     }
 
     /** A router on a closed port: the connection fails immediately. */
+    private function configureSuspension(Customer $client): void
+    {
+        $profile = RouterProfile::create(['router_id'=>$client->router_id,'name'=>'Expired','type'=>'pppoe']);
+        \App\Models\Setting::set('expired_profiles', [$client->router_id=>['pppoe'=>$profile->id]], 'setup');
+    }
+
     private function monthlyClient(): Customer
     {
         $this->travelTo(Carbon::parse('2028-01-31 14:37:20'));
@@ -138,9 +144,9 @@ class PackageProfileTest extends TestCase
         $client->update(['status'=>'offline','expiration_date'=>'2028-02-12','expiration_time'=>'08:30:00']);
         auth()->user()->assignRole(\Spatie\Permission\Models\Role::findOrCreate('super-admin'));
         $router = $this->mock(ProvisioningService::class);
-        foreach (['disableCustomer','disconnectSession','enableCustomer'] as $operation) {
-            $router->shouldReceive($operation)->once()->andReturn(['ok'=>true]);
-        }
+        $this->configureSuspension($client);
+        $router->shouldReceive('provisionCustomer')->twice()->andReturn(['ok'=>true]);
+        $router->shouldReceive('disconnectSession')->twice()->andReturn(['ok'=>true]);
         $this->post(route('admin.customers.suspend',$client))->assertSessionHas('success');
         $this->assertTrue($client->refresh()->is_expired);
         $this->assertSame('31-01-2028 14:37',$client->formattedExpiry('d-m-Y'));
@@ -164,7 +170,8 @@ class PackageProfileTest extends TestCase
         $client->update(['status'=>'active','expiration_date'=>'2028-02-01']);
         auth()->user()->assignRole(\Spatie\Permission\Models\Role::findOrCreate('super-admin'));
         $router = $this->mock(ProvisioningService::class);
-        $router->shouldReceive('disableCustomer','disconnectSession')->andReturn(['ok'=>true]);
+        $this->configureSuspension($client);
+        $router->shouldReceive('provisionCustomer','disconnectSession')->andReturn(['ok'=>true]);
         $router->shouldNotReceive('enableCustomer');
         $this->post(route('admin.customers.suspend',$client))->assertSessionHas('success');
         $this->travel(3)->days();
@@ -275,11 +282,73 @@ class PackageProfileTest extends TestCase
             ->twice()->andReturn([['.id'=>'*1','name'=>'110']]);
         $api->shouldReceive('command')->with('/interface/pppoe-server/print', ['=.proplist=.id,name,user'], ['?user=110'])
             ->twice()->andReturn([['.id'=>'*2','name'=>'client-link','user'=>'110']], [['.id'=>'*3','name'=>'other','user'=>'111']]);
-        $api->shouldReceive('command')->with('/interface/print', ['=.proplist=.id,name,tx-byte,rx-byte'], ['?name=client-link'])
+        $api->shouldReceive('command')->with('/interface/print', ['=stats=', '=.proplist=.id,name,tx-byte,rx-byte'], ['?name=client-link'])
             ->once()->andReturn([['.id'=>'*2','name'=>'client-link','tx-byte'=>'5000','rx-byte'=>'800']]);
         $url = route('admin.customers.traffic',$client);
         $this->getJson($url)->assertOk()->assertJson(['online'=>true,'download'=>5000,'upload'=>800]);
         $this->getJson($url)->assertStatus(503);
+    }
+
+    public function test_suspension_uses_configured_profile_and_keeps_secret_enabled(): void
+    {
+        $client = $this->monthlyClient();
+        $this->configureSuspension($client);
+        $client->fill(['status'=>'suspended','pppoe_username'=>'alice','pppoe_password'=>'unchanged']);
+        $api = \Mockery::mock(\App\Services\MikroTik\RouterOsApi::class);
+        $service = \Mockery::mock(ProvisioningService::class)->makePartial()->shouldAllowMockingProtectedMethods();
+        $service->shouldReceive('connect')->once()->andReturn($api);
+        $api->shouldReceive('command')->with('/ppp/secret/print', [], ['?name=alice'])->once()
+            ->andReturn([['.id'=>'*1','comment'=>$client->routerComment(),'profile'=>'Plan']]);
+        $api->shouldReceive('command')->with('/ppp/secret/set', ['=.id=*1','=profile=Expired','=disabled=no'])
+            ->once()->andReturn([['!type'=>'!done']]);
+        $api->shouldReceive('disconnect')->once();
+        $this->assertTrue($service->provisionCustomer($client)['ok']);
+    }
+
+    public function test_wallet_charges_package_once_at_expiry(): void
+    {
+        $client = $this->monthlyClient();
+        $client->update(['advance_balance'=>0, 'status'=>'active', 'expiration_date'=>'2028-01-31', 'expiration_time'=>'14:38:00']);
+        $url = route('admin.customers.recharge', $client);
+        $input = ['payment_method'=>'cash','notes'=>'Front desk'];
+        $this->post($url, $input+['action'=>'credit','amount'=>'550.25'])->assertSessionHas('success');
+        $this->post($url, $input+['action'=>'debit','amount'=>551])->assertSessionHasErrors('amount');
+        $this->post($url, $input+['action'=>'debit','amount'=>50])->assertSessionHas('success');
+        $this->artisan('minju:process-expirations')->assertSuccessful();
+        $this->assertSame('500.25', $client->refresh()->advance_balance);
+        $this->travelTo(Carbon::parse('2028-01-31 14:38:00'));
+        $this->artisan('minju:process-expirations')->assertSuccessful();
+        $this->artisan('minju:process-expirations')->assertSuccessful();
+        $this->assertSame('0.25', $client->refresh()->advance_balance);
+        $this->assertSame('2028-02-07', $client->expiration_date->toDateString());
+        $this->assertSame('14:38:00', $client->expiration_time);
+        $this->assertSame(3, $client->transactions()->count());
+        $this->get(route('admin.customers.show', $client))->assertOk()->assertSee('Front desk');
+    }
+
+    public function test_ping_uses_router_session_and_keeps_mac_history(): void
+    {
+        $client = $this->monthlyClient();
+        $client->update(['pppoe_username'=>'alice']);
+        $row = ['.id'=>'*1','name'=>'alice','address'=>'10.0.0.5','caller-id'=>'9C:53:22:EA:78:6C'];
+        \App\Models\CustomerSession::observePpp($client, $row);
+        \App\Models\CustomerSession::observePpp($client, $row);
+        \App\Models\CustomerSession::observePpp($client, ['caller-id'=>'AC:BB:CC:11:22:33'] + $row);
+        $this->assertSame(2, $client->sessions()->count());
+        $this->assertSame(1, $client->sessions()->active()->count());
+        $this->get(route('admin.customers.show',$client))->assertOk()->assertSee('TP-Link')
+            ->assertSee('http://10.0.0.5/')->assertDontSee('Mark Left');
+        $api = \Mockery::mock(\App\Services\MikroTik\RouterOsApi::class);
+        $connection = \Mockery::mock(\App\Services\MikroTik\ClientConnection::class)
+            ->makePartial()->shouldAllowMockingProtectedMethods();
+        $connection->shouldReceive('connect')->andReturn($api);
+        $this->app->instance(\App\Services\MikroTik\ClientConnection::class, $connection);
+        $api->shouldReceive('disconnect')->once();
+        $api->shouldReceive('command')->with('/ppp/active/print', [], ['?name=alice'])->once()->andReturn([$row]);
+        $api->shouldReceive('command')->with('/ping',['=address=10.0.0.5','=count=5'])->once()
+            ->andReturn([['time'=>'10ms','ttl'=>'64'],['status'=>'timeout'],['!type'=>'!done']]);
+        $this->postJson(route('admin.customers.ping',$client),['ip'=>'10.0.0.1'])->assertOk()
+            ->assertJsonPath('ip','10.0.0.5')->assertJsonCount(2,'packets');
     }
 
     public function test_live_info_works_without_a_cached_session(): void

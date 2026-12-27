@@ -37,13 +37,17 @@ class SyncRouterStatus extends Command
 
                 // Session states
                 $sessions = $mikrotik->activeSessions($router);
-                $onlineNames = collect($sessions['pppoe'])->filter(fn ($r) => isset($r['name']))->pluck('name')->flip();
+                $onlineNames = collect($sessions['pppoe'])->filter(fn ($r) => isset($r['name']))->keyBy('name');
 
                 $customers = Customer::where('router_id', $router->id)->get();
                 foreach ($customers as $customer) {
                     $isOnline = $customer->pppoe_username && $onlineNames->has($customer->pppoe_username);
+                    if ($customer->connection_type === 'pppoe' && $sessions['pppoe']
+                        && !\App\Services\MikroTik\RouterOsApi::isTrap($sessions['pppoe'])) {
+                        \App\Models\CustomerSession::observePpp($customer, $onlineNames->get($customer->pppoe_username, []));
+                    }
                     $newStatus = $isOnline && in_array($customer->status, ['active', 'online', 'offline'], true) ? 'online' : ($customer->status === 'online' ? 'active' : $customer->status);
-                    $customer->update([
+                    Customer::whereKey($customer->id)->where('status', $customer->status)->update([
                         'status' => $newStatus,
                         'last_online_at' => $isOnline ? now() : $customer->last_online_at,
                     ]);

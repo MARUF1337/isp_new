@@ -182,6 +182,15 @@ class CustomerController extends Controller
 
         return view('admin.customers.show', [
             'onu' => $onu,
+            'owner' => ($customer->pop_user_id ? \App\Models\User::find($customer->pop_user_id)?->name : null)
+                ?? $customer->reseller?->name
+                ?? \App\Models\User::whereHas('roles', fn ($q) => $q->where('name','super-admin'))->oldest('id')->value('name'),
+            'wallet' => $customer->transactions()->with('payment')->where(function ($query) {
+                $query->where('category','recharge')->orWhere(fn ($q) => $q->where('category','renewal')->where('type','debit'));
+            })->latest('id')->paginate(20, ['*'], 'wallet_page')->withQueryString()->fragment('client-history'),
+            'lastCaller' => $customer->sessions()->whereNotNull('mac_address')->latest('id')->value('mac_address'),
+            'macHistory' => $customer->sessions()->whereNotNull('mac_address')->latest('id')
+                ->paginate(20, ['*'], 'mac_page')->withQueryString()->fragment('client-history'),
             'activeSession' => $customer->sessions()->active()->whereNull('disconnected_at')->latest('connected_at')->first(),
             'lastLogout' => $customer->sessions()->whereNotNull('disconnected_at')->latest('disconnected_at')->first()?->disconnected_at,
             'customer' => $customer,
@@ -275,6 +284,9 @@ class CustomerController extends Controller
         $result = DB::transaction(function () use ($customer) {
             $account = Customer::lockForUpdate()->findOrFail($customer->id);
             abort_unless(in_array($account->status, ['active', 'online', 'offline', 'expired'], true), 409);
+            if (!\App\Models\RouterProfile::expiredFor($account)) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['profile' => 'Configure an expired profile for this router first.']);
+            }
             $account->status_before_suspension = $account->status;
             $account->suspended_at = Package::calendarNow()->toDateTimeString();
             $account->status = 'suspended';
@@ -283,10 +295,8 @@ class CustomerController extends Controller
             return $account;
         });
 
-        $res = $this->mikrotik->disableCustomer($result);
-        $disconnect = $this->mikrotik->disconnectSession($result);
-        if (!($res['ok'] ?? false) || !($disconnect['ok'] ?? false)) {
-            return back()->with('error', 'Account suspended. Check router access and active sessions.');
+        if (!$this->applyProfile($result)) {
+            return back()->with('error', 'Suspended in billing. Router profile or disconnect pending retry.');
         }
 
         return back()->with('success', 'Account suspended.');
@@ -311,12 +321,22 @@ class CustomerController extends Controller
         if ($account->status === 'expired') {
             return back()->with('success', 'Suspension removed. The original subscription has expired.');
         }
-        $res = $this->mikrotik->enableCustomer($account);
-
-        return ($res['ok'] ?? false)
+        return $this->applyProfile($account)
             ? back()->with('success', 'Account restored.')
             : back()->with('error', 'Suspension removed. Router activation could not be confirmed.');
     }
+
+    private function applyProfile(Customer $account): bool
+    {
+        $result = $this->mikrotik->provisionCustomer($account);
+        if ($result['ok'] ?? false) {
+            $result = $this->mikrotik->disconnectSession($account);
+        }
+        $ok = $result['ok'] ?? false;
+        $account->update(['provisioning_status'=>$ok ? 'provisioned' : 'queued']);
+        return $ok;
+    }
+
     public function disable(Customer $customer)
     {
         abort_if($customer->status === 'pending_activation', 409, 'Use Bulk Renew to activate a pending account.');
@@ -364,15 +384,29 @@ class CustomerController extends Controller
     public function recharge(Request $request, Customer $customer)
     {
         $data = $request->validate([
-            'amount' => 'required|numeric|min:1',
-            'payment_method' => 'required|string',
+            'action'=>'sometimes|in:credit,debit',
+            'amount'=>'required|numeric|decimal:0,2|min:0.01|max:99999999',
+            'payment_method'=>'required|in:cash,bkash,nagad,rocket,bank_transfer,other',
+            'notes'=>'required_with:action|nullable|string|max:500',
+            'renew_now'=>'sometimes|boolean|prohibited_if:action,debit',
+            'send_sms'=>'sometimes|boolean',
         ]);
+        $this->billing->adjustWallet($customer, $data);
+        if ($request->boolean('send_sms')) {
+            $customer->refresh();
+            $request->merge(['message'=>"Balance updated. Current balance BDT {$customer->advance_balance}."]);
+            return $this->sendBulkSms($request, new \Illuminate\Database\Eloquent\Collection([$customer]));
+        }
+        return back()->with('success', 'Balance updated.');
+    }
 
-        // Recharge = advance payment, no expiry change
-        $res = $this->billing->renewCustomer($customer, array_merge($data, ['payment_type' => 'advance']));
-
-        return back()->with(($res['ok'] ?? false) ? 'success' : 'error',
-            ($res['ok'] ?? false) ? 'Recharge recorded.' : 'Recharge failed.');
+    public function ping(Customer $customer, ClientConnection $connection)
+    {
+        try {
+            return response()->json($connection->ping($customer));
+        } catch (MikroTikException $error) {
+            return response()->json(['message'=>$error->getMessage()], 503);
+        }
     }
 
     public function traffic(Customer $customer, ClientConnection $connection)

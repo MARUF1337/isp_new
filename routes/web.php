@@ -128,6 +128,7 @@ Route::middleware(['auth', 'installed', \App\Http\Middleware\OperatorSession::cl
     Route::patch('customers/{customer}/location', [CustomerController::class, 'updateLocation'])->name('customers.location');
     Route::post('customers/{customer}/renew', [CustomerController::class, 'renew'])->name('customers.renew');
     Route::post('customers/{customer}/recharge', [CustomerController::class, 'recharge'])->name('customers.recharge');
+    Route::post('customers/{customer}/ping', [CustomerController::class, 'ping'])->middleware('throttle:10,1')->name('customers.ping');
     Route::get('customers/{customer}/traffic', [CustomerController::class, 'traffic'])->middleware('throttle:90,1')->name('customers.traffic');
     Route::get('customers/{customer}/mac', [CustomerController::class, 'mac'])->name('customers.mac');
     Route::post('customers/{customer}/mac/{action}', [CustomerController::class, 'mac'])->whereIn('action', ['bind','unbind'])->name('customers.mac-change');

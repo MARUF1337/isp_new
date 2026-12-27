@@ -17,6 +17,51 @@ class BillingEngine
         protected ProvisioningService $mikrotik
     ) {}
 
+    public function adjustWallet(Customer $customer, array $data): void
+    {
+        DB::transaction(function () use ($customer, $data) {
+            $account = Customer::lockForUpdate()->findOrFail($customer->id);
+            if (($data['action'] ?? 'credit') === 'credit') {
+                $this->renewCustomer($account, $data + ['payment_type'=>'advance']);
+                if (!empty($data['renew_now'])) {
+                    $account->refresh();
+                    if (!in_array($account->status, ['active','online','offline','expired'], true)
+                        || !$this->renewFromWallet($account)) {
+                        throw \Illuminate\Validation\ValidationException::withMessages(['amount'=>'Cannot renew. Check account status and package balance.']);
+                    }
+                }
+                return;
+            }
+
+            $after = round($account->advance_balance - $data['amount'], 2);
+            if ($after < 0) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['amount'=>'Insufficient balance.']);
+            }
+            $account->transactions()->create([
+                'transaction_number'=>$this->nextNumber('TXN', Transaction::class),
+                'type'=>'debit', 'category'=>'recharge', 'amount'=>$data['amount'],
+                'balance_before'=>$account->advance_balance, 'balance_after'=>$after,
+                'description'=>'Wallet debit via '.$data['payment_method'], 'notes'=>$data['notes'],
+                'created_by'=>auth()->id(),
+            ]);
+            $account->update(['advance_balance'=>$after]);
+        });
+    }
+
+    // The caller holds the customer row lock until both ledger and expiry are committed.
+    public function renewFromWallet(Customer $account, bool $automatic = false): bool
+    {
+        $price = (float) $account->package?->monthly_price;
+        if ($price <= 0 || $account->advance_balance < $price) {
+            return false;
+        }
+        $this->renewCustomer($account, [
+            'amount'=>$price, 'use_advance'=>true, 'payment_method'=>'other',
+            'notes'=>'Package renewal from advance balance', 'automatic'=>$automatic,
+        ]);
+        return true;
+    }
+
     /**
      * Renew a customer: record payment, extend expiry, re-enable on router.
      * Extend basis: from current expiry (if still valid) or from payment date (if expired).
@@ -77,7 +122,8 @@ class BillingEngine
                 $customer->update([
                     ...($useAdvance ? ['advance_balance' => $after] : []),
                     'expiration_date' => $newExpiry,
-                    'expiration_time' => $today->format('H:i:00'),
+                    'expiration_time' => ($data['automatic'] ?? false) && $customer->expiration_time
+                        ? $customer->expiration_time : $today->format('H:i:00'),
                     'status' => 'active',
                 ]);
             }
@@ -111,11 +157,12 @@ class BillingEngine
                 'amount' => $payable,
                 'balance_before' => $before,
                 'balance_after' => max(0, $after),
+                'notes' => $data['notes'] ?? null,
                 'description' => $recharge ? 'Advance recharge' : "Renewal {$package->name} — valid till {$newExpiry}",
                 'created_by' => auth()->id(),
             ]);
 
-            if ($recharge) {
+            if ($recharge || ($data['automatic'] ?? false)) {
                 return ['ok'=>true, 'payment'=>$payment, 'new_expiry'=>$newExpiry];
             }
 

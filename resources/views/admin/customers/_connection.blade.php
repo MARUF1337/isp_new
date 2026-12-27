@@ -22,8 +22,50 @@
     <canvas aria-label="Download and upload speeds over the past minute"></canvas>
     <footer><span id="traffic-state" role="status"></span><span>Last 60 seconds</span></footer>
 </dialog>
+<dialog id="ping-result" class="m-auto rounded-xl p-5" style="width:min(94vw,480px);background:#263546;color:#eef5ff">
+    <button type="button" class="float-right" aria-label="Close" onclick="this.closest('dialog').close()">✕</button>
+    <h3 class="font-semibold mb-4">Ping Result</h3>
+    <table class="w-full text-left text-sm"><thead><tr><th>SL</th><th>IP</th><th>Bytes</th><th>Time</th><th>TTL</th></tr></thead><tbody></tbody></table>
+    <p class="mt-4 text-sm" role="status" style="white-space:pre-line"></p>
+</dialog>
 <script>
 (() => {
+    const ping = document.getElementById('ping-client');
+    ping.onclick = async () => {
+        const dialog = document.getElementById('ping-result');
+        const body = dialog.querySelector('tbody'), status = dialog.querySelector('p');
+        body.replaceChildren();
+        status.textContent = 'Sending 5 packets…';
+        dialog.showModal();
+        ping.disabled = true;
+        try {
+            const response = await fetch(@js(route('admin.customers.ping',$customer)), {
+                method:'POST', headers:{Accept:'application/json','X-CSRF-TOKEN':@js(csrf_token())}
+            });
+            const data = await response.json();
+            if(!response.ok) throw new Error(data.message || 'Ping failed');
+            const times = [];
+            for(let i=0;i<5;i++) {
+                const p = data.packets[i] || {};
+                const row = body.insertRow();
+                if(p.time) {
+                    const parts = [...p.time.matchAll(/([\d.]+)(ms|us|ns|s)/g)];
+                    times.push(parts.length ? parts.reduce((n,[,v,u])=>n+v*({ms:1,us:.001,ns:.000001,s:1000})[u],0) : parseFloat(p.time));
+                } else row.style.background = '#882f42';
+                for(const value of [i+1,data.ip,p.size??'-',p.time||p.status||'timeout',p.ttl??'-']) {
+                    const cell = row.insertCell();
+                    cell.style.padding = '8px 3px';
+                    cell.textContent = value;
+                }
+            }
+            status.textContent = 'Sent 5 · Received '+times.length+' · Lost '+(5-times.length)+' ('+(5-times.length)*20+'% loss)\n';
+            status.textContent += times.length ? 'Min '+Math.min(...times).toFixed(2)+' ms · Max '+Math.max(...times).toFixed(2)+' ms · Average '+(times.reduce((a,b)=>a+b,0)/times.length).toFixed(2)+' ms' : 'Host Unreachable';
+        } catch(error) {
+            status.textContent = error.message;
+        } finally {
+            ping.disabled = false;
+        }
+    };
     const panel = document.getElementById('traffic-panel');
     @if($customer->connection_type === 'pppoe' && $customer->router && $customer->pppoe_username)
     const statusCell = document.getElementById('live-status');
@@ -44,11 +86,18 @@
             statusCell.textContent = info.online ? '● Online' : '● Offline';
             statusCell.classList.toggle('good', info.online);
             setField('live-mac', info.mac);
-            setField('live-ip', info.ip || @js($customer->static_ip));
+            const link = document.getElementById('live-ip');
+            const ip = info.ip || @js($customer->static_ip);
+            setField('live-ip', ip);
+            link.removeAttribute('href');
+            if(ip && /^[0-9a-f:.]+$/i.test(ip)) link.href = 'http://'+(ip.includes(':')?'['+ip+']':ip)+'/';
             setField('live-uptime', info.uptime?.replace(/([wdhms])(?=\d)/g, '$1 '));
             setField('live-data', formatUsage(info.bytes));
             if (info.lastLogout) setField('live-logout', info.lastLogout);
-            if (info.savedMac !== undefined) setField('saved-mac', info.savedMac);
+            if (info.mac) {
+                setField('saved-mac', info.mac);
+                setField('vendor', info.vendor);
+            }
         } catch {
             statusCell.textContent = '● Live unavailable';
             statusCell.classList.remove('good');
@@ -78,7 +127,7 @@
         const top = Math.ceil(peak*1.08/step)*step;
         const bottom = h-26, left = 78, right = w-9;
         const y = rate => bottom-(bottom-12)*rate/top;
-        const windowSeconds = Math.min(60, Math.max(10, Math.ceil(((samples.at(-1)?.time || 0)-(samples[0]?.time || 0))/10)*10));
+        const windowSeconds = Math.min(60, Math.max(10, Math.ceil(((samples[samples.length-1]?.time || 0)-(samples[0]?.time || 0))/10)*10));
         const x = age => right-(right-left)*age/windowSeconds;
         ctx.font = '11px system-ui';
         ctx.fillStyle = '#a6bad5';
@@ -134,10 +183,15 @@
             if(!data.online) clear('Offline · Waiting for connection');
             else {
                 const elapsed = data.time-previous?.time;
-                if(!previous || data.session!==previous.session || elapsed<=0 || elapsed>12 ||
+                const rates = data.downBps != null;
+                if(!previous || rates !== (previous.downBps != null) || data.session!==previous.session || elapsed<=0 || elapsed>12 ||
                     data.download<previous.download || data.upload<previous.upload) clear('Connected · Measuring…');
                 else {
-                    const point = {time:data.time,download:(data.download-previous.download)*8/elapsed,upload:(data.upload-previous.upload)*8/elapsed};
+                    const point = {
+                        time:data.time,
+                        download:data.downBps ?? (data.download-previous.download)*8/elapsed,
+                        upload:data.upBps ?? (data.upload-previous.upload)*8/elapsed
+                    };
                     if (!samples.length) samples.push({...point, time:previous.time});
                     samples.push(point);
                     while(point.time-samples[0].time>60) samples.shift();
@@ -187,7 +241,7 @@
             action = result.mac ? 'unbind' : 'bind';
             lock.textContent = result.mac ? 'Unbind MAC' : 'Bind MAC';
             lock.title = result.mac || 'Lock to the active PPPoE MAC';
-            if(change) document.getElementById('saved-mac').textContent = result.mac || '—';
+            if(change && result.mac) document.getElementById('saved-mac').textContent = result.mac;
         } catch(error) {
             action = '';
             lock.textContent = 'Retry MAC';

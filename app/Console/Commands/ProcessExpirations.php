@@ -17,14 +17,26 @@ class ProcessExpirations extends Command
 
     protected $description = 'Expire customers past their expiration date and retry queued MikroTik operations (cron-driven, idempotent)';
 
-    public function handle(ProvisioningService $mikrotik): int
+    public function handle(ProvisioningService $mikrotik, \App\Services\Billing\BillingEngine $billing): int
     {
         $now = \App\Models\Package::calendarNow();
         $expired = Customer::expiryDue($now)->whereIn('status', ['active', 'online', 'offline']);
         $count = 0;
         foreach ($expired->lazyById(200) as $customer) {
-            // A renewal may have committed since the batch was loaded.
-            if (!(clone $expired)->whereKey($customer->id)->update(['status' => 'expired'])) {
+            try {
+                $expire = \Illuminate\Support\Facades\DB::transaction(function () use ($expired, $customer, $billing) {
+                    $locked = (clone $expired)->whereKey($customer->id)->lockForUpdate()->first();
+                    if (!$locked || $billing->renewFromWallet($locked, true)) {
+                        return false;
+                    }
+                    return $locked->update(['status'=>'expired']);
+                });
+            } catch (\Throwable $error) {
+                report($error);
+                $this->error("Could not process {$customer->customer_id}");
+                continue;
+            }
+            if (!$expire) {
                 continue;
             }
             $count++;
@@ -46,12 +58,12 @@ class ProcessExpirations extends Command
             ->get();
 
         foreach ($queued as $customer) {
-            if (in_array($customer->status, ['expired', 'suspended', 'disabled', 'left'])) {
+            if (in_array($customer->status, ['expired', 'disabled', 'left'])) {
                 continue;
             }
 
             $res = $mikrotik->provisionCustomer($customer);
-            if ($res['ok'] && in_array($customer->status, ['active', 'online', 'offline'], true)) {
+            if ($res['ok'] && in_array($customer->status, ['active', 'online', 'offline', 'suspended'], true)) {
                 $res = $mikrotik->disconnectSession($customer);
             }
             $customer->update([

@@ -92,7 +92,9 @@ class ClientConnection
         try {
             $sessions = $this->sessions($api, $customer, false);
             $current = $sessions[0] ?? [];
+            \App\Models\CustomerSession::observePpp($customer, $current);
             $info = [
+                'vendor' => \App\Models\CustomerSession::vendor($current['caller-id'] ?? null),
                 'online' => (bool) $sessions,
                 'mac' => $current['caller-id'] ?? null,
                 'ip' => $current['address'] ?? null,
@@ -110,13 +112,38 @@ class ClientConnection
                 if ($sessions) {
                     $traffic = $this->readTraffic($api, $customer);
                     if ($traffic['online']) {
-                        $info['bytes'] = $traffic['download'] + $traffic['upload'];
+                        $info['bytes'] = isset($traffic['download']) ? $traffic['download'] + $traffic['upload'] : null;
                     }
                 }
             } catch (MikroTikException) {
                 // Basic active-session fields remain useful without secret or counter access.
             }
             return $info;
+        } finally {
+            $api->disconnect();
+        }
+    }
+
+    public function ping(Customer $customer): array
+    {
+        $api = $this->connect($customer);
+        try {
+            $address = $this->sessions($api, $customer, false)[0]['address'] ?? $customer->static_ip;
+            if (!filter_var($address, FILTER_VALIDATE_IP)) {
+                throw new MikroTikException('No assigned IP address.');
+            }
+            $rows = $api->command('/ping', ['=address='.$address, '=count=5']);
+            if (!$rows || RouterOsApi::isTrap($rows)) {
+                throw new MikroTikException('Router could not run ping.');
+            }
+            $packets = [];
+            foreach ($rows as $row) {
+                if (($row['!type'] ?? '') === '!done' || !isset($row['time']) && !isset($row['status']) && !isset($row['seq'])) {
+                    continue;
+                }
+                $packets[] = array_intersect_key($row, array_flip(['size','time','ttl','status']));
+            }
+            return ['ip'=>$address, 'packets'=>$packets];
         } finally {
             $api->disconnect();
         }
@@ -173,14 +200,22 @@ class ClientConnection
         if (count($bindings) !== 1 || ($binding['user'] ?? null) !== $customer->pppoe_username || empty($binding['name'])) {
             throw new MikroTikException('No unique PPPoE interface.');
         }
-        $rows = $this->rows($api, '/interface/print', ['=.proplist=.id,name,tx-byte,rx-byte'], ['?name='.$binding['name']]);
-        $row = reset($rows);
-        if (count($rows) !== 1 || ($row['name'] ?? null) !== $binding['name']
-            || !is_numeric($row['tx-byte'] ?? null) || !is_numeric($row['rx-byte'] ?? null)) {
+        $identity = 'interface:'.$session.':'.$binding['.id'];
+        $rows = $api->command('/interface/print', ['=stats=', '=.proplist=.id,name,tx-byte,rx-byte'], ['?name='.$binding['name']]);
+        $row = collect($rows)->firstWhere('name', $binding['name']);
+        if (is_numeric($row['tx-byte'] ?? null) && is_numeric($row['rx-byte'] ?? null)) {
+            return ['online'=>true, 'session'=>$identity, 'time'=>microtime(true),
+                'download'=>(int) $row['tx-byte'], 'upload'=>(int) $row['rx-byte']];
+        }
+
+        // Some RouterOS versions expose only live rates for dynamic PPP interfaces.
+        $rates = $api->command('/interface/monitor-traffic', ['=interface='.$binding['name'], '=once=']);
+        $rate = collect($rates)->firstWhere('name', $binding['name']);
+        if (!is_numeric($rate['tx-bits-per-second'] ?? null) || !is_numeric($rate['rx-bits-per-second'] ?? null)) {
             throw new MikroTikException('Interface counters unavailable.');
         }
-        return ['online'=>true, 'session'=>'interface:'.$session.':'.$row['.id'], 'time'=>microtime(true),
-            'download'=>(int) $row['tx-byte'], 'upload'=>(int) $row['rx-byte']];
+        return ['online'=>true, 'session'=>$identity, 'time'=>microtime(true),
+            'downBps'=>(int) $rate['tx-bits-per-second'], 'upBps'=>(int) $rate['rx-bits-per-second']];
     }
 
     private function secret(RouterOsApi $api, Customer $customer): array

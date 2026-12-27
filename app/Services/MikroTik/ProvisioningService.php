@@ -25,7 +25,7 @@ class ProvisioningService
     {
         $router = $customer->router;
 
-        $pending = $customer->status === 'pending_activation';
+        $pending = in_array($customer->status, ['pending_activation', 'suspended'], true);
         $profileName = $pending ? RouterProfile::expiredFor($customer)?->name : $customer->package?->routerProfile?->name;
         if (!$profileName) {
             return ['ok' => false, 'message' => $pending ? 'No expired profile configured.' : 'Package has no mapped MikroTik profile.'];
@@ -59,8 +59,14 @@ class ProvisioningService
                 if (($existing['profile'] ?? '') === $profileName && ($existing['disabled'] ?? 'false') === 'false') {
                     return ['ok' => true, 'message' => 'Profile already applied.'];
                 }
+                if ($customer->status === 'suspended' || blank($customer->pppoe_password)) {
+                    $fields = ['=profile='.$profileName, '=disabled=no'];
+                }
                 $result = $api->command($path.'/set', array_merge(['=.id='.$existing['.id']], $fields));
             } else {
+                if ($customer->status === 'suspended') {
+                    return ['ok'=>false, 'message'=>'Managed account not found.'];
+                }
                 if ($customer->connection_type === 'pppoe') {
                     $fields[] = '=service=pppoe';
                 }
@@ -119,6 +125,11 @@ class ProvisioningService
         // SAFETY: never modify unmanaged users
         if (!$customer->ownsRouterComment($comment)) {
             return ['ok' => false, 'message' => 'Refused: this router account is NOT managed by MINJU (no MINJU comment tag).'];
+        }
+
+        if (!$disable && isset($row['profile']) && $row['profile'] === RouterProfile::expiredFor($customer)?->name) {
+            $result = $this->provisionCustomer($customer);
+            return $result['ok'] ? $this->disconnectSession($customer) : $result;
         }
 
         $isDisabled = ($row['disabled'] ?? 'false') === 'true';

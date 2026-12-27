@@ -100,15 +100,15 @@
         <table>
             <tr><th>Protocol Type:</th><td colspan="2"><b>{{ strtoupper($customer->connection_type) }}</b></td></tr>
             <tr><th>Package Plan:</th><td colspan="2"><b>{{ $plan?->name ?? '—' }}</b></td></tr>
-            <tr><th>Balance:</th><td>{{ number_format($customer->advance_balance - $customer->previous_due, 2) }}</td>
-                <td><button onclick="openHistory('payments')" title="Payments"><i data-lucide="wallet"></i></button>
+            <tr><th>Balance:</th><td>{{ number_format($customer->advance_balance, 2) }}</td>
+                <td><button onclick="openHistory('wallet')" title="Recharge History"><i data-lucide="wallet"></i></button>
                 @unless($pending)<button onclick="openModal('rechargeModal')" title="Recharge"><i data-lucide="wallet-cards"></i></button>@endunless</td></tr>
             <tr><th>Plan Price:</th><td>{{ $plan?->monthly_price ?? '—' }}</td><td>Add/Less: {{ number_format($customer->monthly_bill - $customer->discount_amount - $plan?->monthly_price, 2) }}</td></tr>
             <tr><th>Billing Cycle:</th><td>{{ $plan?->validity_display ?? '—' }}</td><td>Bill: {{ number_format($customer->monthly_bill - $customer->discount_amount, 2) }}</td></tr>
             <tr><th>Billing Type:</th><td colspan="2">{{ ucfirst($customer->billing_type ?? '—') }}</td></tr>
             <tr><th>Billing Status:</th><td class="{{ in_array($status,['active','online','offline']) ? 'good' : 'warn' }}"><b>{{ $pending ? 'Pending' : ($status === 'suspended' ? 'Expired (Suspended)' : ucfirst(in_array($status,['online','offline']) ? 'active' : $status)) }}</b></td><td>● {{ ucfirst($customer->provisioning_status ?? '—') }}</td></tr>
             <tr><th>Expiry Date:</th><td colspan="2"><b class="{{ in_array($status,['expired','suspended']) ? 'warn' : 'good' }}">{{ $pending ? 'Awaiting renewal' : $customer->formattedExpiry('d-m-Y') }}</b></td></tr>
-            <tr><th>Connected By:</th><td colspan="2">{{ $customer->reseller?->name ?? '—' }}</td></tr>
+            <tr><th>Connected By:</th><td colspan="2">{{ $owner ?? '—' }}</td></tr>
             <tr><th>Location:</th><td colspan="2">@if($location)<a href="https://maps.google.com/?q={{ $location }}" target="_blank" rel="noopener">{{ $location }}</a>@else — @endif</td></tr>
         </table>
         <footer>
@@ -122,8 +122,8 @@
             <button class="green" onclick="openHistory('invoices')">Invoices</button>
             <button type="button" class="gray" onclick="document.getElementById('client-location').showModal()"><i data-lucide="locate-fixed"></i> Location</button>
             @unless($pending)
-                @foreach(['suspend'=>'Suspend','unsuspend'=>'Restore','disable'=>'Disable','mark-left'=>'Mark Left'] as $action=>$label)
-                    @continue($status === 'left' || ($action === 'suspend' && in_array($status,['suspended','disabled'])) || ($action === 'unsuspend' && $status !== 'suspended') || ($action === 'disable' && $status === 'disabled'))
+                @foreach(['suspend'=>'Suspend','unsuspend'=>'Restore'] as $action=>$label)
+                    @continue($status === 'left' || ($action === 'suspend' && in_array($status,['suspended','disabled'])) || ($action === 'unsuspend' && $status !== 'suspended'))
                     <form method="post" action="{{ route('admin.customers.'.$action,$customer) }}" onsubmit="return confirm('{{ $label }} this client?')">@csrf<button class="{{ $action === 'unsuspend' ? 'green' : 'red' }}">{{ $label }}</button></form>
                 @endforeach
             @endunless
@@ -142,13 +142,20 @@
                     <button type="button" style="float:right" title="Change password" onclick="openModal('passwordModal')"><i data-lucide="key-round"></i></button>
                 @endunless
             </td></tr>
-            <tr><th>Saved MAC:</th><td colspan="2"><b id="saved-mac">{{ $customer->mac_address ?: '—' }}</b>
+            @php
+                $savedMac = $lastCaller ?: $customer->mac_address;
+                $liveIp = $activeSession?->ip_address ?: $customer->static_ip;
+            @endphp
+            <tr><th>Saved MAC:</th><td colspan="2"><b id="saved-mac">{{ $savedMac ?: '—' }}</b>
                 <a style="float:right" href="{{ $edit }}#mac-address" title="Edit MAC"><i data-lucide="list"></i></a>
             </td></tr>
-            <tr><th>Device/Vendor:</th><td colspan="2">{{ $onu?->model ?? '—' }}</td></tr>
-            <tr><th>Active MAC:</th><td id="live-mac" colspan="2">{{ $activeSession?->mac_address ?: ($activeSession?->caller_id ?: '—') }}</td></tr>
-            <tr><th>IP Address:</th><td id="live-ip" style="font-weight:600"><b>{{ $activeSession?->ip_address ?: ($customer->static_ip ?: '—') }}</b></td><td>
-                <button type="button" title="User Traffic" onclick="document.getElementById('show-traffic').click()"><i data-lucide="signal"></i></button>
+            <tr><th>Device/Vendor:</th><td colspan="2" id="vendor">{{ \App\Models\CustomerSession::vendor($savedMac) }}</td></tr>
+            <tr><th>Active MAC:</th><td colspan="2"><span id="live-mac">{{ $activeSession?->caller_id ?: $activeSession?->mac_address ?: '—' }}</span>
+                <a href="{{ route('admin.customers.show', [$customer, 'mac_page'=>1]) }}#client-history" title="MAC History"><i data-lucide="list"></i></a></td></tr>
+            <tr><th>IP Address:</th><td><a id="live-ip" target="_blank" rel="noopener noreferrer"
+                @if(filter_var($liveIp, FILTER_VALIDATE_IP)) href="http://{{ str_contains($liveIp, ':') ? '['.$liveIp.']' : $liveIp }}/" @endif>{{ $liveIp ?: '—' }}</a></td><td>
+                <button type="button" id="ping-client" title="MikroTik Ping"><i data-lucide="signal"></i></button>
+                <button type="button" title="Traffic Graph" onclick="document.getElementById('show-traffic').click()"><i data-lucide="chart-line"></i></button>
             </td></tr>
             <tr><th>Uptime:</th><td id="live-uptime" style="font-weight:600">{{ $activeSession?->formatted_uptime ?? '—' }}</td><td id="live-status" class="{{ $online ? 'good' : '' }}">● {{ $online ? 'Online' : 'Offline' }}</td></tr>
             <tr><th>Last Logout:</th><td id="live-logout" style="font-weight:600" colspan="2">{{ $lastLogout?->format('d-m-y h:i A') ?? '—' }}</td></tr>
