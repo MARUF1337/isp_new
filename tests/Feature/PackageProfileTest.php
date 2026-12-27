@@ -172,6 +172,28 @@ class PackageProfileTest extends TestCase
         $this->assertSame('expired',$client->fresh()->status);
     }
 
+    public function test_new_ppp_secrets_are_restricted_to_pppoe_without_changing_hotspot(): void
+    {
+        $client = $this->monthlyClient();
+        $client->fill(['pppoe_username'=>'demo', 'pppoe_password'=>'example']);
+        $api = \Mockery::mock(\App\Services\MikroTik\RouterOsApi::class);
+        $service = \Mockery::mock(ProvisioningService::class)->makePartial()->shouldAllowMockingProtectedMethods();
+        $service->shouldReceive('connect')->twice()->andReturn($api);
+        $service->shouldReceive('ensureProfileOn')->twice()->andReturn([]);
+        $api->shouldReceive('disconnect')->twice();
+        $done = [['!type'=>'!done']];
+        foreach (['pppoe'=>'/ppp/secret', 'hotspot'=>'/ip/hotspot/user'] as $type=>$path) {
+            $client->connection_type = $type;
+            $fields = ['=name=demo', '=comment=MINJU:C-M', '=profile=Plan', '=password=example', '=disabled=no'];
+            if ($type === 'pppoe') {
+                $fields[] = '=service=pppoe';
+            }
+            $api->shouldReceive('command')->once()->with($path.'/print', [], ['?name=demo'])->andReturn($done);
+            $api->shouldReceive('command')->once()->with($path.'/add', $fields)->andReturn($done);
+            $this->assertTrue($service->provisionCustomer($client)['ok']);
+        }
+    }
+
     public function test_pppoe_edits_sync_managed_secret_and_roll_back_on_router_failure(): void
     {
         $client = $this->monthlyClient();

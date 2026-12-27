@@ -15,6 +15,11 @@ use App\Models\RouterProfile;
  */
 class ProvisioningService
 {
+    protected function connect(Router $router): RouterOsApi
+    {
+        return RouterManager::api($router);
+    }
+
     /** Create (or verify existing) PPP secret / hotspot user for a customer. */
     public function provisionCustomer(Customer $customer): array
     {
@@ -27,7 +32,7 @@ class ProvisioningService
         }
 
         try {
-            $api = RouterManager::api($router);
+            $api = $this->connect($router);
         } catch (MikroTikException $e) {
             return ['ok' => false, 'queued' => true, 'message' => $e->getMessage()];
         }
@@ -56,6 +61,9 @@ class ProvisioningService
                 }
                 $result = $api->command($path.'/set', array_merge(['=.id='.$existing['.id']], $fields));
             } else {
+                if ($customer->connection_type === 'pppoe') {
+                    $fields[] = '=service=pppoe';
+                }
                 $result = $api->command($path.'/add', array_merge([
                     '=name='.$username, '=comment=MINJU:'.$customer->customer_id,
                 ], $fields));
