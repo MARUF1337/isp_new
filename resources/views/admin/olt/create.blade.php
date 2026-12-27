@@ -27,8 +27,23 @@
             <div>
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMP Version</label>
                 <select name="snmp_version" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
-                    @foreach(['1', '2c', '3'] as $v)<option value="{{ $v }}" @selected(old('snmp_version') === $v)>{{ $v }}</option>@endforeach
+                    @foreach(['1', '2c', '3'] as $v)<option value="{{ $v }}" @selected(old('snmp_version', '2c') === $v)>{{ $v }}</option>@endforeach
                 </select>
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Web Protocol</label>
+                <select name="web_protocol" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+                    <option value="http" @selected(old('web_protocol', 'http') === 'http')>HTTP</option>
+                    <option value="https" @selected(old('web_protocol') === 'https')>HTTPS</option>
+                </select>
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Web Port</label>
+                <input type="number" name="web_port" value="{{ old('web_port', 80) }}" min="1" max="65535" required class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Telnet Port</label>
+                <input type="number" name="telnet_port" value="{{ old('telnet_port', 23) }}" min="1" max="65535" required class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
             </div>
             <div>
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Brand</label>

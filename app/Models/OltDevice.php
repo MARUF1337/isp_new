@@ -14,6 +14,9 @@ class OltDevice extends Model
         'name',
         'host',
         'snmp_port',
+        'web_protocol',
+        'web_port',
+        'telnet_port',
         'snmp_community',
         'snmp_version',
         'brand',
@@ -30,6 +33,8 @@ class OltDevice extends Model
 
     protected $casts = [
         'snmp_port' => 'integer',
+        'web_port' => 'integer',
+        'telnet_port' => 'integer',
         'is_enabled' => 'boolean',
         'is_online' => 'boolean',
         'last_connected_at' => 'datetime',

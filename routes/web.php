@@ -186,6 +186,7 @@ Route::middleware(['auth', 'installed', \App\Http\Middleware\OperatorSession::cl
     Route::resource('resellers', ResellerController::class);
 
     // OLT / ONU
+    Route::post('olt/{olt}/check-ports', [OltController::class, 'checkPorts'])->name('olt.check-ports');
     Route::resource('olt', OltController::class);
     Route::get('onu', [OltController::class, 'onus'])->name('onu.index');
 

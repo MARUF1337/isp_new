@@ -36,9 +36,12 @@
                     <th class="text-left px-4 py-2.5 font-medium">Serial</th>
                     <th class="text-left px-4 py-2.5 font-medium">PON / ONU ID</th>
                     <th class="text-left px-4 py-2.5 font-medium">Customer</th>
+                    <th class="text-left px-4 py-2.5 font-medium">Phone</th>
                     <th class="text-left px-4 py-2.5 font-medium">IP / MAC</th>
                     <th class="text-left px-4 py-2.5 font-medium">RX / TX Power</th>
+                    <th class="text-left px-4 py-2.5 font-medium">Distance</th>
                     <th class="text-left px-4 py-2.5 font-medium">Status</th>
+                    <th class="text-left px-4 py-2.5 font-medium">Last Update</th>
                 </tr></thead>
                 <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
                     @foreach($onus as $onu)
@@ -47,18 +50,21 @@
                             <td class="px-4 py-2.5 text-xs">{{ $onu->pon_port }} / {{ $onu->onu_id }}</td>
                             <td class="px-4 py-2.5">
                                 @if($onu->customer)
-                                    <a href="{{ route('admin.customers.show', $onu->customer) }}" class="text-sky-600 hover:underline text-xs">{{ $onu->customer->full_name }}</a>
+                                    <a href="{{ route('admin.customers.show', $onu->customer) }}" class="text-sky-600 hover:underline text-xs">{{ $onu->customer->full_name }}<span class="block text-gray-400">{{ $onu->customer->customer_id }}</span></a>
                                 @else <span class="text-gray-400 text-xs">—</span> @endif
                             </td>
+                            <td class="px-4 py-2.5 text-xs">{{ $onu->customer?->phone_primary ?? '—' }}</td>
                             <td class="px-4 py-2.5 text-xs font-mono">
                                 {{ $onu->ip_address ?? '—' }} / {{ $onu->mac_address ?? '—' }}
                             </td>
                             <td class="px-4 py-2.5 text-xs text-gray-500">
-                                {{ $onu->rx_power ?? '—' }} / {{ $onu->tx_power ?? '—' }} dBm
+                                RX {{ $onu->rx_power !== null ? $onu->rx_power.' dBm' : '—' }}<br>TX {{ $onu->tx_power !== null ? $onu->tx_power.' dBm' : '—' }}
                             </td>
+                            <td class="px-4 py-2.5 text-xs">{{ $onu->distance !== null ? number_format($onu->distance).' m' : '—' }}</td>
                             <td class="px-4 py-2.5">
                                 <span class="px-2 py-0.5 rounded text-xs font-medium {{ $onu->is_online ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400' : 'bg-gray-100 text-gray-500' }}">{{ $onu->is_online ? 'Online' : 'Offline' }}</span>
                             </td>
+                            <td class="px-4 py-2.5 text-xs">{{ $onu->updated_at?->diffForHumans() ?? '—' }}</td>
                         </tr>
                     @endforeach
                 </tbody>

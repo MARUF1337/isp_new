@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Customer;
 use App\Models\OnuDevice;
 use App\Models\OltDevice;
 use App\Models\Zone;
@@ -34,9 +35,12 @@ class OltController extends Controller
 
     public function show(OltDevice $olt)
     {
+        $onus = $olt->onus()->with('customer')->orderBy('pon_port')->paginate(25);
+        $this->attachCustomersBySerial($onus->getCollection());
+
         return view('admin.olt.show', [
             'olt' => $olt->load('zone')->loadCount('onus'),
-            'onus' => $olt->onus()->with('customer')->orderBy('pon_port')->paginate(25),
+            'onus' => $onus,
         ]);
     }
 
@@ -66,6 +70,40 @@ class OltController extends Controller
         return redirect()->route('admin.olt.index')->with('success', 'OLT deleted.');
     }
 
+    public function checkPorts(OltDevice $olt)
+    {
+        $ports = [
+            'Web ('.strtoupper($olt->web_protocol).')' => $olt->web_port,
+            'Telnet' => $olt->telnet_port,
+        ];
+        $results = [];
+
+        foreach ($ports as $service => $port) {
+            $errno = 0;
+            $error = '';
+            $socket = @stream_socket_client(
+                'tcp://'.$olt->host.':'.$port,
+                $errno,
+                $error,
+                3,
+                STREAM_CLIENT_CONNECT
+            );
+
+            $results[] = [
+                'service' => $service,
+                'port' => $port,
+                'open' => is_resource($socket),
+                'message' => is_resource($socket) ? 'Reachable' : ($error ?: 'Connection failed'),
+            ];
+
+            if (is_resource($socket)) {
+                fclose($socket);
+            }
+        }
+
+        return back()->with('port_check_results', $results);
+    }
+
     /** All ONUs list. */
     public function onus(Request $request)
     {
@@ -88,6 +126,7 @@ class OltController extends Controller
         }
 
         $onus = $query->orderBy('serial_number')->paginate(25)->withQueryString();
+        $this->attachCustomersBySerial($onus->getCollection());
 
         return view('admin.olt.onus', [
             'onus' => $onus,
@@ -103,6 +142,9 @@ class OltController extends Controller
             'snmp_port' => 'nullable|integer|min:1|max:65535',
             'snmp_community' => 'nullable|string|max:100',
             'snmp_version' => 'nullable|in:1,2c,3',
+            'web_protocol' => 'required|in:http,https',
+            'web_port' => 'required|integer|min:1|max:65535',
+            'telnet_port' => 'required|integer|min:1|max:65535',
             'brand' => 'nullable|string|max:100',
             'model' => 'nullable|string|max:100',
             'firmware_version' => 'nullable|string|max:100',
@@ -111,5 +153,26 @@ class OltController extends Controller
             'description' => 'nullable|string|max:1000',
             'is_enabled' => 'nullable|boolean',
         ]);
+    }
+
+    protected function attachCustomersBySerial($onus): void
+    {
+        $serials = $onus->filter(fn ($onu) => !$onu->customer_id)->pluck('serial_number')->filter()->unique();
+        if ($serials->isEmpty()) {
+            return;
+        }
+
+        $customers = Customer::whereIn('onu_serial', $serials)->get()->keyBy('onu_serial');
+
+        foreach ($onus as $onu) {
+            if ($onu->customer || !$customers->has($onu->serial_number)) {
+                continue;
+            }
+
+            $customer = $customers->get($onu->serial_number);
+            if (!$customer->olt_id || (int) $customer->olt_id === (int) $onu->olt_id) {
+                $onu->setRelation('customer', $customer);
+            }
+        }
     }
 }

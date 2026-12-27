@@ -32,6 +32,7 @@
                     <th class="text-left px-4 py-2.5 font-medium">Customer</th>
                     <th class="text-left px-4 py-2.5 font-medium">IP / MAC</th>
                     <th class="text-left px-4 py-2.5 font-medium">RX / TX (dBm)</th>
+                    <th class="text-left px-4 py-2.5 font-medium">Distance</th>
                     <th class="text-left px-4 py-2.5 font-medium">Status</th>
                     <th class="text-left px-4 py-2.5 font-medium">Last Seen</th>
                 </tr></thead>
@@ -52,6 +53,7 @@
                             <td class="px-4 py-2.5 text-xs text-gray-500">
                                 {{ $onu->rx_power ?? '—' }} / {{ $onu->tx_power ?? '—' }}
                             </td>
+                            <td class="px-4 py-2.5 text-xs">{{ $onu->distance !== null ? number_format($onu->distance).' m' : '—' }}</td>
                             <td class="px-4 py-2.5">
                                 <span class="px-2 py-0.5 rounded text-xs font-medium {{ $onu->is_online ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400' : 'bg-gray-100 text-gray-500' }}">{{ $onu->is_online ? 'Online' : 'Offline' }}</span>
                             </td>
