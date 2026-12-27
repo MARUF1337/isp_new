@@ -9,8 +9,12 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('customers', function (Blueprint $table) {
-            $table->dateTime('suspended_at')->nullable();
-            $table->string('status_before_suspension', 30)->nullable();
+            if (! Schema::hasColumn('customers', 'suspended_at')) {
+                $table->dateTime('suspended_at')->nullable();
+            }
+            if (! Schema::hasColumn('customers', 'status_before_suspension')) {
+                $table->string('status_before_suspension', 30)->nullable();
+            }
         });
     }
 
