@@ -208,6 +208,16 @@ class PackageProfileTest extends TestCase
         $this->assertSame('2028-02-29',$client->expiration_date->toDateString());
     }
 
+    public function test_report_restores_missing_expiration_time(): void
+    {
+        $this->monthlyClient();
+        $migration = require database_path('migrations/2026_12_26_235959_add_expiration_time_to_customers.php');
+        $migration->down();
+        $this->get(route('admin.reports.pop-clients'))->assertOk();
+        $this->assertTrue(\Illuminate\Support\Facades\Schema::hasColumn('customers', 'expiration_time'));
+        $migration->up();
+    }
+
     public function test_billing_reports_and_live_server_breakdown(): void
     {
         $client = $this->monthlyClient();

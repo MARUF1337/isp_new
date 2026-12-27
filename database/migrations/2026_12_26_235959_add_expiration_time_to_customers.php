@@ -8,6 +8,10 @@ return new class extends Migration
 {
     public function up(): void
     {
+        if (Schema::hasColumn('customers', 'expiration_time')) {
+            return;
+        }
+
         Schema::table('customers', function (Blueprint $table) {
             // Null preserves end-of-day validity for accounts renewed before this migration.
             $table->time('expiration_time')->nullable();
