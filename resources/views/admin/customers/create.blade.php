@@ -7,7 +7,16 @@
 
 <form method="POST" action="{{ route('admin.customers.store') }}" class="max-w-4xl space-y-6">
     @csrf
-    <input type="hidden" name="mode" value="{{ $only ? 'only' : 'new' }}">
+    <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6">
+        <h2 class="font-semibold text-gray-900 dark:text-white mb-4">Client Type</h2>
+        <div>
+            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Account Type</label>
+            <select name="mode" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+                <option value="new" @selected(old('mode', request('mode')) === 'new')>Client</option>
+                <option value="only" @selected(old('mode', request('mode')) === 'only')>Client Only</option>
+            </select>
+        </div>
+    </div>
 
     <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6">
         <h2 class="font-semibold text-gray-900 dark:text-white mb-4">Personal Information</h2>
