@@ -175,9 +175,14 @@ class ClientConnection
         // and the live graph; active-session stats are not available on every
         // RouterOS version.
         if ($ppp) {
-            $interface = $this->interfaceTraffic($api, $customer, '');
-            if (isset($interface['download'], $interface['upload']) || !$interface['online']) {
-                return $interface;
+            try {
+                $interface = $this->interfaceTraffic($api, $customer, '');
+                if (isset($interface['download'], $interface['upload']) || !$interface['online']) {
+                    return $interface;
+                }
+            } catch (MikroTikException $e) {
+                // The PPPoE interface list is unavailable on this router/version;
+                // fall through to the active-session counters below.
             }
         }
         $statsError = null;

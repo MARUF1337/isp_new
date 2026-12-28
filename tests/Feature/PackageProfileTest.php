@@ -243,6 +243,10 @@ class PackageProfileTest extends TestCase
         $mac = 'AA:BB:CC:11:22:33';
         $session = ['.id'=>'*1','name'=>'alice','caller-id'=>$mac,'bytes'=>'50000/7000'];
         $other = ['.id'=>'*2','name'=>'bob','bytes'=>'1000/2000'];
+        $api->shouldReceive('command')->with('/interface/pppoe-server/print',['=.proplist=.id,name,user'],['?user=alice'])
+            ->once()->andReturn([]);
+        $api->shouldReceive('command')->with('/interface/pppoe-server/print',['=.proplist=.id,name,user'],['?user=alice'])
+            ->once()->andReturn([]);
         $api->shouldReceive('command')->with('/ppp/active/print',['=stats='],['?name=alice'])->twice()
             ->andReturn([$session,$other], [['!type'=>'!done']]);
         $this->getJson(route('admin.customers.traffic',$client))->assertOk()
@@ -281,7 +285,7 @@ class PackageProfileTest extends TestCase
         $api->shouldReceive('command')->with('/ppp/active/print', ['=stats='], ['?name=110'])
             ->twice()->andReturn([['.id'=>'*1','name'=>'110']]);
         $api->shouldReceive('command')->with('/interface/pppoe-server/print', ['=.proplist=.id,name,user'], ['?user=110'])
-            ->twice()->andReturn([['.id'=>'*2','name'=>'client-link','user'=>'110']], [['.id'=>'*3','name'=>'other','user'=>'111']]);
+            ->once()->andReturn([['.id'=>'*2','name'=>'client-link','user'=>'110']]);
         $api->shouldReceive('command')->with('/interface/print', ['=stats=', '=.proplist=.id,name,tx-byte,rx-byte'], ['?name=client-link'])
             ->once()->andReturn([['.id'=>'*2','name'=>'client-link','tx-byte'=>'5000','rx-byte'=>'800']]);
         $url = route('admin.customers.traffic',$client);
