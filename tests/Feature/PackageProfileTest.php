@@ -246,9 +246,9 @@ class PackageProfileTest extends TestCase
         $api->shouldReceive('command')->with('/interface/pppoe-server/print',['=.proplist=.id,name,user'],['?user=alice'])
             ->once()->andReturn([]);
         $api->shouldReceive('command')->with('/interface/pppoe-server/print',['=.proplist=.id,name,user'],['?user=alice'])
-            ->once()->andReturn([]);
-        $api->shouldReceive('command')->with('/ppp/active/print',['=stats='],['?name=alice'])->twice()
-            ->andReturn([$session,$other], [['!type'=>'!done']]);
+            ->once()->andReturn([['!type'=>'!done']]);
+        $api->shouldReceive('command')->with('/ppp/active/print',['=stats='],['?name=alice'])->once()
+            ->andReturn([$session,$other]);
         $this->getJson(route('admin.customers.traffic',$client))->assertOk()
             ->assertJson(['download'=>50000,'upload'=>7000,'online'=>true]);
         $this->getJson(route('admin.customers.traffic',$client))->assertOk()->assertJson(['online'=>false]);
