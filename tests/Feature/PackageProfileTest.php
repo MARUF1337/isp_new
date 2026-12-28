@@ -282,12 +282,17 @@ class PackageProfileTest extends TestCase
         $connection->shouldReceive('connect')->andReturn($api);
         $this->app->instance(\App\Services\MikroTik\ClientConnection::class, $connection);
         $api->shouldReceive('disconnect')->twice();
-        $api->shouldReceive('command')->with('/ppp/active/print', ['=stats='], ['?name=110'])
-            ->twice()->andReturn([['.id'=>'*1','name'=>'110']]);
+        // Request 1: interface list gives a valid binding -> interface counters (5000/800).
+        // Request 2: interface list is unavailable -> fall through to sessions (none), then
+        // the final interface re-check throws, which the controller reports as 503.
         $api->shouldReceive('command')->with('/interface/pppoe-server/print', ['=.proplist=.id,name,user'], ['?user=110'])
-            ->once()->andReturn([['.id'=>'*2','name'=>'client-link','user'=>'110']]);
+            ->andReturn([['.id'=>'*2','name'=>'client-link','user'=>'110']], [], []);
         $api->shouldReceive('command')->with('/interface/print', ['=stats=', '=.proplist=.id,name,tx-byte,rx-byte'], ['?name=client-link'])
             ->once()->andReturn([['.id'=>'*2','name'=>'client-link','tx-byte'=>'5000','rx-byte'=>'800']]);
+        $api->shouldReceive('command')->with('/ppp/active/print', ['=stats='], ['?name=110'])
+            ->once()->andReturn([['!type'=>'!done']]);
+        $api->shouldReceive('command')->with('/ppp/active/print', [], ['?name=110'])
+            ->once()->andReturn([['!type'=>'!done']]);
         $url = route('admin.customers.traffic',$client);
         $this->getJson($url)->assertOk()->assertJson(['online'=>true,'download'=>5000,'upload'=>800]);
         $this->getJson($url)->assertStatus(503);
@@ -366,6 +371,10 @@ class PackageProfileTest extends TestCase
         $this->app->instance(\App\Services\MikroTik\ClientConnection::class, $connection);
         $api->shouldReceive('disconnect')->twice();
         $row = ['.id'=>'*1','name'=>'110','address'=>'10.0.0.5','caller-id'=>'AA:BB:CC:11:22:33','uptime'=>'3m'];
+        // Request 1: Interface unavailable (empty list) -> fall through to sessions(stats) -> get bytes '100/50'
+        // Request 2: sessions(non-stats) returns empty, so liveInfo online=false without calling readTraffic
+        $api->shouldReceive('command')->with('/interface/pppoe-server/print', ['=.proplist=.id,name,user'], ['?user=110'])
+            ->once()->andReturn([]);
         $api->shouldReceive('command')->with('/ppp/active/print', [], ['?name=110'])->twice()
             ->andReturn([$row], [['!type'=>'!done']]);
         $api->shouldReceive('command')->with('/ppp/secret/print', ['=.proplist=.id,name,comment,caller-id,last-logged-out'], ['?name=110'])
