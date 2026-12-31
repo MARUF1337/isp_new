@@ -1,0 +1,181 @@
+<?php
+
+namespace App\Services\Olt;
+
+/**
+ * Minimal Telnet CLI client used to discover ONUs on an OLT.
+ *
+ * Flow: connect() -> login() -> exec('command') -> close().
+ * Reads are idle-based: a reply is considered complete when the device stops
+ * sending data for a moment, which works across vendor CLIs (Huawei, ZTE,
+ * VSOL, C-Data, …) without needing a vendor-specific prompt regex.
+ */
+class TelnetClient
+{
+    /** @var resource|null */
+    protected $socket;
+
+    protected string $lastPrompt = '';
+
+    /** @throws OltConnectionException */
+    public function connect(string $host, int $port, float $timeout = 5.0): void
+    {
+        $this->close();
+
+        $errno = 0;
+        $error = '';
+        $socket = @stream_socket_client("tcp://{$host}:{$port}", $errno, $error, $timeout);
+
+        if (!is_resource($socket)) {
+            throw new OltConnectionException("could not reach {$host}:{$port}".($error ? " — {$error}" : ''));
+        }
+
+        stream_set_timeout($socket, 0, 200000);
+        $this->socket = $socket;
+        $this->lastPrompt = '';
+    }
+
+    /** @throws OltConnectionException */
+    public function login(string $username, string $password, float $timeout = 8.0): void
+    {
+        $this->requireSocket();
+
+        $text = $this->readUntil(['login:', 'username:', 'password:', '#', '>', '$'], 1.0, $timeout);
+
+        if (preg_match('/(login|username)\s*:/i', $text)) {
+            $this->write($username."\r\n");
+            $text = $this->readUntil(['password:', '#', '>', '$'], 1.0, 5.0);
+        }
+
+        if (preg_match('/password\s*:/i', $text)) {
+            $this->write($password."\r\n");
+            $text = $this->readUntil(['#', '>', '$'], 1.0, 6.0);
+        }
+
+        $this->lastPrompt = self::promptChar($text);
+
+        if ($this->lastPrompt === '') {
+            throw new OltConnectionException(trim($text) === ''
+                ? 'no response from device'
+                : 'no CLI prompt after login — got: '.mb_substr(trim($text), 0, 120));
+        }
+    }
+
+    /** The prompt character ('#', '>' or '$') of the last read, if any. */
+    public function lastPrompt(): string
+    {
+        return $this->lastPrompt;
+    }
+
+    /**
+     * Send one CLI command and return the raw reply (echo + output + prompt).
+     * Returns an empty string when the device stays silent.
+     */
+    public function exec(string $command, float $idle = 0.8, float $max = 12.0): string
+    {
+        $this->requireSocket();
+        $this->write($command."\r\n");
+
+        $text = $this->readUntil(null, $idle, $max);
+        $this->lastPrompt = self::promptChar($text);
+
+        return $text;
+    }
+
+    public function close(): void
+    {
+        if (is_resource($this->socket)) {
+            @fclose($this->socket);
+        }
+        $this->socket = null;
+        $this->lastPrompt = '';
+    }
+
+    /** @throws OltConnectionException */
+    protected function requireSocket(): void
+    {
+        if (!is_resource($this->socket)) {
+            throw new OltConnectionException('not connected');
+        }
+    }
+
+    protected function write(string $data): void
+    {
+        $this->requireSocket();
+        @fwrite($this->socket, $data);
+        @fflush($this->socket);
+    }
+
+    /**
+     * Read until one of $needles appears (case-insensitive), or — when $needles
+     * is null — until the device has been silent for $idle seconds.
+     */
+    protected function readUntil(?array $needles, float $idle, float $max): string
+    {
+        $this->requireSocket();
+
+        $buffer = '';
+        $start = microtime(true);
+        $lastData = $start;
+        $needles = $needles === null ? null : array_map('strtolower', $needles);
+
+        while ((microtime(true) - $start) < $max) {
+            if ($needles !== null) {
+                foreach ($needles as $needle) {
+                    if ($needle !== '' && stripos($buffer, $needle) !== false) {
+                        return $buffer;
+                    }
+                }
+            }
+
+            $read = [$this->socket];
+            $write = null;
+            $except = null;
+            $selected = @stream_select($read, $write, $except, 0, 200000);
+
+            if ($selected === false) {
+                break;
+            }
+
+            if ($selected > 0) {
+                $chunk = @fread($this->socket, 8192);
+                if ($chunk === '' || $chunk === false) {
+                    break; // connection closed by device
+                }
+                $buffer .= self::clean($chunk);
+                $lastData = microtime(true);
+                continue;
+            }
+
+            if ($buffer !== '' && (microtime(true) - $lastData) >= $idle) {
+                break;
+            }
+        }
+
+        return $buffer;
+    }
+
+    /** Strip telnet IAC negotiation bytes, NULs and ANSI escape codes. */
+    protected static function clean(string $data): string
+    {
+        $data = preg_replace('/\xFF[\xFB-\xFE][\x00-\xFF]/', '', $data) ?? $data;
+        $data = str_replace("\x00", '', $data);
+        $data = preg_replace('/\x1B\[[0-9;?]*[ -\/]*[@-~]/', '', $data) ?? $data;
+        $data = preg_replace('/\x1B\][^\x07]*\x07/', '', $data) ?? $data;
+
+        return $data;
+    }
+
+    /** Last non-whitespace char of the reply when it is a prompt ('#', '>', '$'). */
+    protected static function promptChar(string $text): string
+    {
+        $trimmed = rtrim($text);
+        if ($trimmed === '') {
+            return '';
+        }
+
+        $last = substr($trimmed, -1);
+
+        return in_array($last, ['#', '>', '$'], true) ? $last : '';
+    }
+}

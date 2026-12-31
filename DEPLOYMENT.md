@@ -134,6 +134,7 @@ This single cron drives all automation:
 |---|---|---|
 | `minju:process-expirations` | every 5 min | Disable expired PPP secrets, move them to the expired profile, disconnect sessions, retry queued router ops |
 | `minju:sync-router-status` | every 5 min | Refresh router online/offline + CPU/uptime |
+| `minju:sync-onus` | every 15 min | Re-check ONUs on each OLT over Telnet (brand auto-detect) and refresh the ONU list |
 | `queue:work --stop-when-empty` | every minute | Drain pending MikroTik operations (database queue) |
 | Retry queued router ops | on demand | Router offline handling — operations auto-retry |
 
@@ -143,6 +144,26 @@ that expired *before* the expired-profile shift existed onto the expired profile
 ```bash
 php artisan minju:sync-expired-profiles
 ```
+
+### ONU discovery (OLT re-check)
+
+ONU lists are populated from the OLT's **Telnet CLI** (works without the PHP
+SNMP extension). Each OLT needs a Telnet username/password (**Edit OLT**), then:
+
+```bash
+php artisan minju:sync-onus            # sync all enabled OLTs
+php artisan minju:sync-onus --olt=3    # only OLT id 3
+```
+
+The brand (Huawei/ZTE/VSOL/C-Data/…) is auto-detected from the version banner.
+It also runs automatically every 15 minutes, or from the **Sync ONUs (re-check)**
+button on the OLT page. Parsing produced nothing? The result banner shows a CLI
+output preview to help adjust the command set for unusual firmware.
+
+> [!NOTE]
+> The "PHP SNMP extension is not installed" message on **Check Ports** only
+> affects the SNMP reachability probe — install `php-snmp` to enable it.
+> ONU sync does not need it.
 
 > [!TIP]
 > If `/usr/local/bin/php` doesn't exist, find the CLI binary in cPanel

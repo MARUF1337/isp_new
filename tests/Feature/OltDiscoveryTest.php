@@ -1,0 +1,269 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\OltDevice;
+use App\Models\OnuDevice;
+use App\Models\Setting;
+use App\Models\User;
+use App\Services\Olt\OltConnectionException;
+use App\Services\Olt\OltDiscoveryService;
+use App\Services\Olt\TelnetClient;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Mockery;
+use Tests\TestCase;
+
+/**
+ * ONU re-check (sync): Telnet CLI discovery with brand auto-detect —
+ * connects, parses the ONU table and upserts rows into onu_devices.
+ */
+class OltDiscoveryTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected const HUAWEI_OUTPUT = <<<'OUT'
+------------------------------------------------------------
+  F/S/P   ONT ID  SN              Type       State
+------------------------------------------------------------
+  0/1/1   1       HWTC1a2b3c4d    HG8546M    Online
+  0/1/1   2       HWTC5e6f7a8b    HG8245Q    Offline
+  0/1/2   1       HWTC9b8c7d6e    HG8546M    Online
+------------------------------------------------------------
+OUT;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Setting::set('app.installed', true);
+        $this->actingAs(User::factory()->create());
+    }
+
+    protected function olt(array $attributes = []): OltDevice
+    {
+        return OltDevice::create(array_merge([
+            'name' => 'OLT-1',
+            'host' => '10.10.10.5',
+            'connection_protocol' => 'telnet',
+            'snmp_port' => 161,
+            'snmp_version' => '2c',
+            'web_protocol' => 'http',
+            'telnet_port' => 7800,
+            'telnet_username' => 'admin',
+            'telnet_password' => 'secret123',
+        ], $attributes));
+    }
+
+    /**
+     * Fake TelnetClient: canned replies keyed by command substring,
+     * '% Unrecognized command' for everything else.
+     *
+     * @param  array<string, string>  $responses
+     */
+    protected function fakeTelnet(array $responses): TelnetClient
+    {
+        $mock = $this->mock(TelnetClient::class);
+        $mock->shouldReceive('connect');
+        $mock->shouldReceive('login');
+        $mock->shouldReceive('close');
+        $mock->shouldReceive('lastPrompt')->andReturn('#');
+        $mock->shouldReceive('exec')->andReturnUsing(function (string $command) use ($responses) {
+            foreach ($responses as $needle => $reply) {
+                if (stripos($command, $needle) !== false) {
+                    return $reply;
+                }
+            }
+
+            return '% Unrecognized command';
+        });
+
+        return $mock;
+    }
+
+    public function test_sync_detects_brand_and_upserts_discovered_onus(): void
+    {
+        $olt = $this->olt();
+        $this->fakeTelnet([
+            'version' => "Huawei Versatile Routing Platform Software\r\nMA5683T V8R12C10",
+            'ont info' => self::HUAWEI_OUTPUT,
+        ]);
+
+        $result = app(OltDiscoveryService::class)->sync($olt);
+
+        $this->assertTrue($result['ok']);
+        $this->assertSame('huawei', $result['brand']);
+        $this->assertSame(3, $result['found']);
+        $this->assertSame(2, $result['online']);
+        $this->assertSame(1, $result['offline']);
+        $this->assertSame(0, $result['unknown']);
+        $this->assertStringContainsString('3 ONUs found', $result['message']);
+
+        $online = OnuDevice::where('serial_number', 'HWTC1a2b3c4d')->firstOrFail();
+        $this->assertSame('0/1/1', $online->pon_port);
+        $this->assertSame('1', $online->onu_id);
+        $this->assertTrue($online->is_online);
+        $this->assertNotNull($online->last_online_at);
+        $this->assertSame('telnet', $online->status_data['source']);
+        $this->assertSame($olt->id, $online->olt_id);
+
+        $offline = OnuDevice::where('serial_number', 'HWTC5e6f7a8b')->firstOrFail();
+        $this->assertSame('2', $offline->onu_id);
+        $this->assertFalse($offline->is_online);
+
+        $olt->refresh();
+        $this->assertTrue($olt->is_online);
+        $this->assertNotNull($olt->last_connected_at);
+    }
+
+    public function test_sync_updates_known_onus_and_marks_missing_ones_offline(): void
+    {
+        $olt = $this->olt();
+
+        // Known ONU with stale data — must be refreshed by the sync.
+        OnuDevice::create([
+            'olt_id' => $olt->id, 'serial_number' => 'HWTC1a2b3c4d',
+            'pon_port' => '9/9/9', 'onu_id' => '5', 'is_online' => false,
+        ]);
+        // ONU no longer present on the OLT — must go offline.
+        OnuDevice::create([
+            'olt_id' => $olt->id, 'serial_number' => 'HWTCgone12345',
+            'pon_port' => '0/3/1', 'onu_id' => '1', 'is_online' => true,
+        ]);
+
+        $this->fakeTelnet([
+            'version' => "Huawei Versatile Routing Platform Software\r\nMA5683T V8R12C10",
+            'ont info' => self::HUAWEI_OUTPUT,
+        ]);
+
+        $result = app(OltDiscoveryService::class)->sync($olt);
+        $this->assertTrue($result['ok']);
+
+        $refreshed = OnuDevice::where('serial_number', 'HWTC1a2b3c4d')->firstOrFail();
+        $this->assertSame('0/1/1', $refreshed->pon_port);
+        $this->assertSame('1', $refreshed->onu_id);
+        $this->assertTrue($refreshed->is_online);
+
+        $this->assertFalse(OnuDevice::where('serial_number', 'HWTCgone12345')->firstOrFail()->is_online);
+        $this->assertSame(4, OnuDevice::where('olt_id', $olt->id)->count());
+    }
+
+    public function test_sync_refuses_without_telnet_credentials(): void
+    {
+        $olt = $this->olt(['telnet_username' => null, 'telnet_password' => null]);
+
+        $this->mock(TelnetClient::class, function ($mock): void {
+            $mock->shouldNotReceive('connect');
+        });
+
+        $result = app(OltDiscoveryService::class)->sync($olt);
+
+        $this->assertFalse($result['ok']);
+        $this->assertStringContainsString('Telnet credentials', $result['message']);
+        $this->assertSame(0, $result['found']);
+    }
+
+    public function test_sync_returns_error_when_the_olt_is_unreachable(): void
+    {
+        $olt = $this->olt();
+
+        $this->mock(TelnetClient::class, function ($mock): void {
+            $mock->shouldReceive('connect')->andThrow(new OltConnectionException('could not reach 10.10.10.5:7800 — timeout'));
+            $mock->shouldNotReceive('login');
+        });
+
+        $result = app(OltDiscoveryService::class)->sync($olt);
+
+        $this->assertFalse($result['ok']);
+        $this->assertStringContainsString('Telnet connection failed', $result['message']);
+        $this->assertStringContainsString('timeout', $result['message']);
+    }
+
+    public function test_sync_reports_unparseable_output_with_a_preview(): void
+    {
+        $olt = $this->olt();
+
+        $this->fakeTelnet(['version' => 'Generic Fiber Switch Software v2.1']);
+
+        $result = app(OltDiscoveryService::class)->sync($olt);
+
+        $this->assertTrue($result['ok']);
+        $this->assertSame(0, $result['found']);
+        $this->assertStringContainsString('no ONUs could be parsed', $result['message']);
+        $this->assertStringContainsString('Unrecognized', $result['raw']);
+    }
+
+    public function test_parse_rows_handles_zte_and_generic_formats(): void
+    {
+        $zte = <<<'OUT'
+OnuIndex AdminState  State       MatchState  SN
+GPON/1/1/1:1  Enable  Online      Match       HWTC11223344
+GPON/1/1/1:2  Enable  Offline     Match       HWTC55667788
+OUT;
+        $rows = OltDiscoveryService::parseRows($zte);
+
+        $this->assertCount(2, $rows);
+        $this->assertSame('HWTC11223344', $rows[0]['serial']);
+        $this->assertSame('1/1/1', $rows[0]['pon_port']);
+        $this->assertSame(1, $rows[0]['onu_id']);
+        $this->assertTrue($rows[0]['is_online']);
+        $this->assertFalse($rows[1]['is_online']);
+
+        $generic = 'ONU 1/2/3 serial=4857544311223344 rx=-19.83 dBm status=online distance=2500m';
+        $rows = OltDiscoveryService::parseRows($generic);
+
+        $this->assertCount(1, $rows);
+        $this->assertSame('4857544311223344', $rows[0]['serial']);
+        $this->assertSame('1/2/3', $rows[0]['pon_port']);
+        $this->assertTrue($rows[0]['is_online']);
+        $this->assertSame(-19.83, $rows[0]['rx_power']);
+
+        // Garbage / error output must not produce rows.
+        $this->assertSame([], OltDiscoveryService::parseRows("% Unrecognized command\r\nBad input\r\nVersion 1.0"));
+    }
+
+    public function test_sync_route_stores_the_result_and_show_page_has_the_button(): void
+    {
+        $olt = $this->olt();
+
+        $this->mock(OltDiscoveryService::class, function ($mock): void {
+            $mock->shouldReceive('sync')->once()->andReturn([
+                'ok' => true, 'brand' => 'huawei', 'found' => 3, 'online' => 2,
+                'offline' => 1, 'unknown' => 0,
+                'message' => 'Brand: Huawei · 3 ONUs found · 2 online · 1 offline · 0 unknown',
+                'raw' => '',
+            ]);
+        });
+
+        $this->post(route('admin.olt.sync-onus', $olt))
+            ->assertStatus(302)
+            ->assertSessionHas('sync_result');
+
+        $this->withSession(['sync_result' => [
+            'ok' => true, 'brand' => 'huawei', 'found' => 3, 'online' => 2,
+            'offline' => 1, 'unknown' => 0,
+            'message' => 'Brand: Huawei · 3 ONUs found · 2 online · 1 offline · 0 unknown',
+            'raw' => 'F/S/P ONT ID SN',
+        ]])
+            ->get(route('admin.olt.show', $olt))
+            ->assertOk()
+            ->assertSee('Sync ONUs (re-check)')
+            ->assertSee('3 ONUs found')
+            ->assertSee('CLI output preview');
+    }
+
+    public function test_sync_onus_command_processes_enabled_olts(): void
+    {
+        $olt = $this->olt();
+
+        $this->mock(OltDiscoveryService::class, function ($mock) use ($olt): void {
+            $mock->shouldReceive('sync')->once()
+                ->with(Mockery::on(fn ($candidate) => $candidate->id === $olt->id))
+                ->andReturn([
+                    'ok' => true, 'brand' => 'huawei', 'found' => 3, 'online' => 2,
+                    'offline' => 1, 'unknown' => 0, 'message' => 'done', 'raw' => '',
+                ]);
+        });
+
+        $this->artisan('minju:sync-onus', ['--olt' => $olt->id])->assertExitCode(0);
+    }
+}

@@ -3,6 +3,16 @@
 
 @section('content')
 @include('admin.partials._page-header', ['title' => 'OLT: ' . $olt->name, 'subtitle' => $olt->host . ' · ' . $olt->onus_count . ' ONUs', 'buttons' => [['route' => route('admin.onu.index', ['olt_id' => $olt->id]), 'label' => 'All ONUs', 'icon' => 'server']]])
+@include('admin.partials._olt-sync-result')
+
+<form method="POST" action="{{ route('admin.olt.sync-onus', $olt) }}" class="mb-6"
+      onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').classList.add('opacity-60');">
+    @csrf
+    <button type="submit" class="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm">
+        <i data-lucide="refresh-cw" class="w-4 h-4"></i> Sync ONUs (re-check)
+    </button>
+    <span class="ml-2 text-xs text-gray-500">Connects to the OLT over Telnet, auto-detects the brand and refreshes the ONU list.</span>
+</form>
 
 <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
     @include('admin.partials._stat-card', ['label' => 'ONUs Registered', 'value' => $olt->onus_count, 'icon' => 'server', 'color' => 'blue'])

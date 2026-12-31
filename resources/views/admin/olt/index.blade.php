@@ -13,6 +13,7 @@
         @endforeach
     </div>
 @endif
+@include('admin.partials._olt-sync-result')
 
 <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden">
     @if($olts->isEmpty())
@@ -48,6 +49,10 @@
                                 <form method="POST" action="{{ route('admin.olt.check-ports', $olt) }}" class="inline-block">
                                     @csrf
                                     <button type="submit" title="Check Web, Telnet and SNMP connections" class="p-2 rounded-md text-amber-500 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-gray-700"><i data-lucide="network" class="w-4 h-4"></i></button>
+                                </form>
+                                <form method="POST" action="{{ route('admin.olt.sync-onus', $olt) }}" class="inline-block" onsubmit="return confirm('Re-check ONUs from this OLT now?')">
+                                    @csrf
+                                    <button type="submit" title="Sync ONUs from the OLT (Telnet re-check)" class="p-2 rounded-md text-emerald-500 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-gray-700"><i data-lucide="refresh-cw" class="w-4 h-4"></i></button>
                                 </form>
                                 <a href="{{ route('admin.olt.show', $olt) }}" title="OLT and ONU details" class="p-2 rounded-md text-sky-500 hover:text-sky-700 hover:bg-sky-50 dark:hover:bg-gray-700 inline-block"><i data-lucide="list" class="w-4 h-4"></i></a>
                                 <a href="{{ route('admin.olt.edit', $olt) }}" class="p-2 rounded-md text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 inline-block"><i data-lucide="pencil" class="w-4 h-4"></i></a>

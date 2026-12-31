@@ -16,5 +16,8 @@ Schedule::command('minju:process-expirations')->everyMinute()->withoutOverlappin
 // Router polling (online status, sessions) — every 5 minutes
 Schedule::command('minju:sync-router-status')->everyFiveMinutes();
 
+// ONU re-check (Telnet CLI discovery per OLT) — every 15 minutes
+Schedule::command('minju:sync-onus')->everyFifteenMinutes()->withoutOverlapping(15);
+
 // Queue worker fallback for shared hosting: process pending jobs in short bursts
 Schedule::command('queue:work --stop-when-empty --max-time=50')->everyMinute();

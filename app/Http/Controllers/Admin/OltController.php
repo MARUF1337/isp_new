@@ -83,6 +83,14 @@ class OltController extends Controller
         return redirect()->route('admin.olt.index')->with('success', 'OLT deleted.');
     }
 
+    /** Re-check ONUs: connect over Telnet, auto-detect brand, refresh the ONU list. */
+    public function syncOnus(OltDevice $olt, \App\Services\Olt\OltDiscoveryService $discovery)
+    {
+        $result = $discovery->sync($olt);
+
+        return back()->with('sync_result', $result);
+    }
+
     public function checkPorts(OltDevice $olt)
     {
         $ports = [
