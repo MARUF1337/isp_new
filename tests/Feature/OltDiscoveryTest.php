@@ -221,6 +221,40 @@ OUT;
         $this->assertSame([], OltDiscoveryService::parseRows("% Unrecognized command\r\nBad input\r\nVersion 1.0"));
     }
 
+    public function test_sync_uses_epon_commands_when_pon_type_is_epon(): void
+    {
+        $olt = $this->olt(['pon_type' => 'epon']);
+
+        // Only an 'epon onu' reply is canned — GPON commands would all fall
+        // through to '% Unrecognized command', so found > 0 proves the
+        // PON Type selector drove the command choice.
+        $this->fakeTelnet([
+            'version' => "VSOL V1600G EPON OLT Software V2.0",
+            'epon onu' => <<<'OUT'
+OnuIndex AdminState  State       MatchState  SN
+EPON/0/1:1  Enable  Online      Match       HWTCaabbcc01
+EPON/0/1:2  Enable  Offline     Match       HWTCaabbcc02
+EPON/0/2:1  Enable  Online      Match       HWTCaabbcc03
+OUT,
+        ]);
+
+        $result = app(OltDiscoveryService::class)->sync($olt);
+
+        $this->assertTrue($result['ok']);
+        $this->assertSame('vsol', $result['brand']);
+        $this->assertSame(3, $result['found']);
+        $this->assertSame(2, $result['online']);
+        $this->assertSame(1, $result['offline']);
+
+        $onu = OnuDevice::where('serial_number', 'HWTCaabbcc01')->firstOrFail();
+        $this->assertSame('0/1', $onu->pon_port); // two-segment EPON port
+        $this->assertSame('1', $onu->onu_id);
+        $this->assertTrue($onu->is_online);
+
+        $this->assertSame('0/2', OnuDevice::where('serial_number', 'HWTCaabbcc03')->firstOrFail()->pon_port);
+        $this->assertFalse(OnuDevice::where('serial_number', 'HWTCaabbcc02')->firstOrFail()->is_online);
+    }
+
     public function test_sync_route_stores_the_result_and_show_page_has_the_button(): void
     {
         $olt = $this->olt();

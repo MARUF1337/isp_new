@@ -34,6 +34,14 @@
                 </select>
                 <p class="mt-1 text-xs text-gray-500">Choose how this panel connects to the OLT — only the selected protocol's settings are shown below.</p>
             </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">PON Type <span class="text-rose-500">*</span></label>
+                <select name="pon_type" required class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+                    <option value="gpon" @selected(old('pon_type', $olt->pon_type ?? 'gpon') === 'gpon')>GPON</option>
+                    <option value="epon" @selected(old('pon_type', $olt->pon_type) === 'epon')>EPON</option>
+                </select>
+                <p class="mt-1 text-xs text-gray-500">ONU sync uses the matching CLI commands (VSOL etc. differ between GPON and EPON).</p>
+            </div>
 
             {{-- ============ SNMP ============ --}}
             <div class="md:col-span-2 pt-3 mt-1 border-t border-gray-100 dark:border-gray-700" x-show="proto === 'snmp'" x-cloak>

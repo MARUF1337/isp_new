@@ -27,6 +27,7 @@
         <dt class="text-gray-500">Firmware</dt><dd>{{ $olt->firmware_version ?? '—' }}</dd>
         <dt class="text-gray-500">SNMP</dt><dd>{{ $olt->host }}:{{ $olt->snmp_port }} ({{ $olt->snmp_version }})</dd>
         <dt class="text-gray-500">Management Protocol</dt><dd>{{ strtoupper($olt->connection_protocol) }}</dd>
+        <dt class="text-gray-500">PON Type</dt><dd class="font-medium">{{ strtoupper($olt->pon_type ?? 'gpon') }}</dd>
         <dt class="text-gray-500">Web</dt><dd>{{ strtoupper($olt->web_protocol) }}:{{ $olt->web_port }} · {{ $olt->web_username ? 'username set' : 'no username' }}{{ $olt->web_password ? ', password set' : '' }}</dd>
         <dt class="text-gray-500">Telnet</dt><dd>{{ $olt->host }}:{{ $olt->telnet_port }} · {{ $olt->telnet_username ? 'username set' : 'no username' }}{{ $olt->telnet_password ? ', password set' : '' }}</dd>
         <dt class="text-gray-500">SNMP Credentials</dt><dd>{{ $olt->snmp_version === '3' ? 'User: '.($olt->snmp_username ?: 'not set').' · '.($olt->snmp_security_level ?: 'security level not set') : ($olt->snmp_community ? 'Community configured' : 'Community not set') }}</dd>

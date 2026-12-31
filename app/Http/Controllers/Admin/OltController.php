@@ -30,7 +30,7 @@ class OltController extends Controller
     public function store(Request $request)
     {
         $data = $this->validated($request);
-        foreach (['snmp_port', 'snmp_community', 'snmp_version', 'web_port', 'telnet_port'] as $optionalSetting) {
+        foreach (['snmp_port', 'snmp_community', 'snmp_version', 'web_port', 'telnet_port', 'pon_type'] as $optionalSetting) {
             if (blank($data[$optionalSetting] ?? null)) {
                 unset($data[$optionalSetting]);
             }
@@ -62,7 +62,7 @@ class OltController extends Controller
     public function update(Request $request, OltDevice $olt)
     {
         $data = $this->validated($request, $olt);
-        foreach (['snmp_port', 'snmp_community', 'snmp_version', 'web_port', 'telnet_port', 'web_password', 'telnet_password', 'snmp_auth_password', 'snmp_privacy_password'] as $optionalSetting) {
+        foreach (['snmp_port', 'snmp_community', 'snmp_version', 'web_port', 'telnet_port', 'web_password', 'telnet_password', 'snmp_auth_password', 'snmp_privacy_password', 'pon_type'] as $optionalSetting) {
             if (blank($data[$optionalSetting] ?? null)) {
                 unset($data[$optionalSetting]);
             }
@@ -218,6 +218,7 @@ class OltController extends Controller
             'name' => 'required|string|max:255',
             'host' => 'required|string|max:255',
             'connection_protocol' => ['required', Rule::in(['web', 'telnet', 'snmp'])],
+            'pon_type' => ['nullable', Rule::in(['gpon', 'epon'])],
             'snmp_port' => [Rule::requiredIf($protocol === 'snmp'), 'nullable', 'integer', 'min:1', 'max:65535'],
             'snmp_community' => [Rule::requiredIf($protocol === 'snmp' && !$snmpV3 && blank($olt?->snmp_community)), 'nullable', 'string', 'max:100'],
             'snmp_version' => [Rule::requiredIf($protocol === 'snmp'), 'nullable', Rule::in(['1', '2c', '3'])],

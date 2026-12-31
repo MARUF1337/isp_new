@@ -14,6 +14,7 @@ class OltDevice extends Model
         'name',
         'host',
         'connection_protocol',
+        'pon_type',
         'snmp_port',
         'web_protocol',
         'web_port',

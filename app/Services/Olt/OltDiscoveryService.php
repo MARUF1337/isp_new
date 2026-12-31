@@ -27,6 +27,21 @@ class OltDiscoveryService
         'generic' => ['show onu', 'show gpon onu', 'display onu', 'display ont info', 'show gpon onu-state', 'display gpon onu-state'],
     ];
 
+    /**
+     * EPON variants, used when the OLT's PON Type is set to EPON (VSOL and
+     * friends expose different CLI tables for EPON vs GPON).
+     */
+    protected const EPON_COMMANDS = [
+        'huawei' => ['display epon onu-info', 'display epon onu-state', 'display epon onu-information'],
+        'zte' => ['show epon onu', 'show epon onu-state', 'show interface epon-onu'],
+        'vsol' => ['show epon onu', 'show epon onu-information', 'display epon onu'],
+        'cdata' => ['show epon onu', 'show epon onu-information', 'show onu'],
+        'bdcom' => ['show epon onu', 'show onu'],
+        'fiberhome' => ['show epon onu', 'display epon onu', 'show onu'],
+        'nokia' => ['display epon onu-info', 'show epon onu'],
+        'generic' => ['show epon onu', 'display epon onu', 'show epon state', 'show epon onu-information', 'show onu'],
+    ];
+
     /** Brand detection keywords, matched against version/banner output. */
     protected const BRAND_KEYWORDS = [
         'huawei' => ['huawei', 'smartax', 'ma568', 'ma580', 'ma560'],
@@ -68,7 +83,8 @@ class OltDiscoveryService
             $this->prepareSession();
 
             $brand = self::detectBrand($this->readVersion());
-            [$rows, $raw] = $this->discover($brand);
+            $ponType = $olt->pon_type === 'epon' ? 'epon' : 'gpon';
+            [$rows, $raw] = $this->discover($brand, $ponType);
             $raw = mb_substr($raw, -2000);
 
             $online = 0;
@@ -154,14 +170,20 @@ class OltDiscoveryService
 
     /**
      * Try brand-specific (then generic) discovery commands until one parses.
+     * The command set follows the OLT's PON Type (GPON vs EPON).
      *
      * @return array{0: list<array{serial: string, pon_port: ?string, onu_id: ?int, is_online: ?bool, rx_power: ?float, raw: string}>, 1: string}
      */
-    protected function discover(string $brand): array
+    protected function discover(string $brand, string $ponType): array
     {
-        $commands = self::ONU_COMMANDS[$brand] ?? self::ONU_COMMANDS['generic'];
+        $primary = $ponType === 'epon'
+            ? (self::EPON_COMMANDS[$brand] ?? self::EPON_COMMANDS['generic'])
+            : (self::ONU_COMMANDS[$brand] ?? self::ONU_COMMANDS['generic']);
 
-        foreach (self::ONU_COMMANDS['generic'] as $command) {
+        $fallback = $ponType === 'epon' ? self::EPON_COMMANDS['generic'] : self::ONU_COMMANDS['generic'];
+
+        $commands = $primary;
+        foreach ($fallback as $command) {
             if (!in_array($command, $commands, true)) {
                 $commands[] = $command;
             }
@@ -297,6 +319,11 @@ class OltDiscoveryService
         // "GPON/1/1/1:1" — port with ONU id after a colon
         if (preg_match('/\b(?:gpon|epon|pon)?\/?\s*(\d+)\/(\d+)\/(\d+):(\d+)\b/i', $line, $m)) {
             return [$m[1].'/'.$m[2].'/'.$m[3], (int) $m[4]];
+        }
+
+        // "EPON/0/1:1" — two-segment slot/port with ONU id after a colon (EPON style)
+        if (preg_match('/\b(?:gpon|epon|pon)?\/?\s*(\d+)\/(\d+):(\d+)\b/i', $line, $m)) {
+            return [$m[1].'/'.$m[2], (int) $m[3]];
         }
 
         // " 0/1/1   1  HWTC…" — port followed by an id column

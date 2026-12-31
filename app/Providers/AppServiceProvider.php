@@ -72,5 +72,16 @@ class AppServiceProvider extends ServiceProvider
         } catch (\Throwable $e) {
             // Never block the request if the DB is unreachable during boot.
         }
+
+        // Self-healing: pon_type (GPON/EPON selector) for production.
+        try {
+            if (Schema::hasTable('olt_devices') && ! Schema::hasColumn('olt_devices', 'pon_type')) {
+                Schema::table('olt_devices', function ($table) {
+                    $table->string('pon_type', 10)->default('gpon')->after('connection_protocol');
+                });
+            }
+        } catch (\Throwable $e) {
+            // Never block the request if the DB is unreachable during boot.
+        }
     }
 }

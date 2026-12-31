@@ -122,6 +122,60 @@ class OltDeviceTest extends TestCase
         $this->assertSame('privpass123', $olt->snmp_privacy_password);
     }
 
+    public function test_store_accepts_the_gpon_epon_selector(): void
+    {
+        $this->post(route('admin.olt.store'), [
+            'name' => 'OLT-EPON', 'host' => '10.0.0.7',
+            'connection_protocol' => 'telnet', 'web_protocol' => 'http', 'pon_type' => 'epon',
+            'telnet_port' => 23, 'telnet_username' => 'admin', 'telnet_password' => 'secret123',
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame('epon', OltDevice::where('name', 'OLT-EPON')->firstOrFail()->pon_type);
+
+        // Invalid value rejected
+        $this->post(route('admin.olt.store'), [
+            'name' => 'OLT-Bad', 'host' => '10.0.0.8',
+            'connection_protocol' => 'telnet', 'web_protocol' => 'http', 'pon_type' => 'fiber',
+            'telnet_port' => 23, 'telnet_username' => 'admin', 'telnet_password' => 'secret123',
+        ])->assertSessionHasErrors('pon_type');
+
+        // Omitted → database default GPON
+        $this->post(route('admin.olt.store'), [
+            'name' => 'OLT-Default', 'host' => '10.0.0.9',
+            'connection_protocol' => 'telnet', 'web_protocol' => 'http',
+            'telnet_port' => 23, 'telnet_username' => 'admin', 'telnet_password' => 'secret123',
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame('gpon', OltDevice::where('name', 'OLT-Default')->firstOrFail()->pon_type);
+
+        // The create form exposes the selector
+        $this->get(route('admin.olt.create'))->assertOk()
+            ->assertSee('name="pon_type"', false)
+            ->assertSee('EPON');
+    }
+
+    public function test_update_can_switch_pon_type(): void
+    {
+        $this->post(route('admin.olt.store'), [
+            'name' => 'OLT-Switch', 'host' => '10.0.0.6',
+            'connection_protocol' => 'telnet', 'web_protocol' => 'http', 'pon_type' => 'gpon',
+            'telnet_port' => 23, 'telnet_username' => 'admin', 'telnet_password' => 'secret123',
+        ])->assertSessionHasNoErrors();
+
+        $olt = OltDevice::where('name', 'OLT-Switch')->firstOrFail();
+        $this->assertSame('gpon', $olt->pon_type);
+
+        $this->get(route('admin.olt.edit', $olt))->assertOk()->assertSee('name="pon_type"', false);
+
+        $this->put(route('admin.olt.update', $olt), [
+            'name' => $olt->name, 'host' => $olt->host,
+            'connection_protocol' => 'telnet', 'web_protocol' => 'http', 'pon_type' => 'epon',
+            'telnet_port' => 23, 'telnet_username' => 'admin',
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame('epon', $olt->fresh()->pon_type);
+    }
+
     public function test_update_can_switch_protocol_and_blank_passwords_keep_stored_values(): void
     {
         $this->post(route('admin.olt.store'), [
