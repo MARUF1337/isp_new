@@ -155,7 +155,7 @@ php artisan minju:sync-onus            # sync all enabled OLTs
 php artisan minju:sync-onus --olt=3    # only OLT id 3
 ```
 
-The brand (Huawei/ZTE/VSOL/C-Data/…) is auto-detected from the version banner.
+The brand (Huawei/ZTE/VSOL/Aveis/C-Data/BDCOM/Fiberhome/Nokia/…) is auto-detected from the version banner.
 It also runs automatically every 15 minutes, or from the **Sync ONUs (re-check)**
 button on the OLT page. Parsing produced nothing? The result banner shows a CLI
 output preview to help adjust the command set for unusual firmware.

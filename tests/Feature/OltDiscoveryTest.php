@@ -590,6 +590,55 @@ OUT);
         $this->assertSame([null, null], OltDiscoveryService::parsePowerText('% Unrecognized command'));
     }
 
+    public function test_sync_detects_aveis_brand_and_uses_its_command_set(): void
+    {
+        $olt = $this->olt();
+
+        $this->fakeTelnet([
+            'version' => 'AVEIS GEPON OLT Software V3.2',
+            'show onu' => <<<'OUT'
+OnuIndex AdminState  State       MatchState  SN
+GPON/1/1:1  Enable  Online      Match       HWTCaabbcc01
+GPON/1/1:2  Enable  Offline     Match       HWTCaabbcc02
+OUT,
+        ]);
+
+        $result = app(OltDiscoveryService::class)->sync($olt);
+
+        $this->assertTrue($result['ok']);
+        $this->assertSame('aveis', $result['brand']);
+        $this->assertSame(2, $result['found']);
+        $this->assertSame(1, $result['online']);
+        $this->assertSame(1, $result['offline']);
+        $this->assertStringContainsString('$ show onu', $result['raw']);
+        $this->assertStringContainsString('Brand: Aveis', $result['message']);
+
+        $this->assertTrue(OnuDevice::where('serial_number', 'HWTCaabbcc01')->firstOrFail()->is_online);
+        $this->assertFalse(OnuDevice::where('serial_number', 'HWTCaabbcc02')->firstOrFail()->is_online);
+    }
+
+    public function test_sync_aveis_epON_uses_the_epon_command_set(): void
+    {
+        $olt = $this->olt(['pon_type' => 'epon']);
+
+        // Only an EPON command reply is canned — the GPON commands would all
+        // fall through to '% Unrecognized command'.
+        $this->fakeTelnet([
+            'version' => 'AVEIS EPON OLT Software V1.0',
+            'epon onu' => <<<'OUT'
+OnuIndex AdminState  State       MatchState  SN
+EPON/0/1:1  Enable  Online      Match       HWTCaabbcc01
+OUT,
+        ]);
+
+        $result = app(OltDiscoveryService::class)->sync($olt);
+
+        $this->assertTrue($result['ok']);
+        $this->assertSame('aveis', $result['brand']);
+        $this->assertSame(1, $result['found']);
+        $this->assertSame('0/1', OnuDevice::where('serial_number', 'HWTCaabbcc01')->firstOrFail()->pon_port);
+    }
+
     public function test_sync_route_stores_the_result_and_show_page_has_the_button(): void
     {
         $olt = $this->olt();
