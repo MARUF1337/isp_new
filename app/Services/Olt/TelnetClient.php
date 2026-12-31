@@ -12,6 +12,12 @@ namespace App\Services\Olt;
  */
 class TelnetClient
 {
+    /**
+     * Pager markers across vendor CLIs: "--More--", "---more---",
+     * "[More]", "more:" …
+     */
+    protected const PAGER_RE = '/(?:-{1,3}\s*more\b|\[\s*more\s*\]|more\s*:)/i';
+
     /** @var resource|null */
     protected $socket;
 
@@ -86,12 +92,12 @@ class TelnetClient
     public function exec(string $command, float $idle = 0.8, float $max = 12.0): string
     {
         $this->requireSocket();
-        $this->write($command."\r\n");
+        $this->writeLine($command);
 
         $text = $this->readUntil(null, $idle, $max);
 
         $pages = 0;
-        while ($pages < 25 && ! $this->closed && preg_match('/--\s*more\b/i', $text)) {
+        while ($pages < 25 && ! $this->closed && preg_match(self::PAGER_RE, $text)) {
             $this->write(' ');
             $text .= $this->readUntil(null, $idle, $max);
             $pages++;
@@ -129,6 +135,31 @@ class TelnetClient
         $this->requireSocket();
         @fwrite($this->socket, $data);
         @fflush($this->socket);
+    }
+
+    /**
+     * Send a command line part-by-part with short pauses: some device VTYs
+     * drop spaces when a whole line arrives in one burst, turning
+     * "show epon onu" into "show epononu" on their side.
+     */
+    protected function writeLine(string $line): void
+    {
+        $parts = preg_split('/(\s+)/', $line, -1, PREG_SPLIT_DELIM_CAPTURE);
+        $first = true;
+
+        foreach ($parts as $part) {
+            if ($part === '') {
+                continue;
+            }
+            if (! $first) {
+                usleep(30000);
+            }
+            $this->write($part);
+            $first = false;
+        }
+
+        usleep(20000);
+        $this->write("\r\n");
     }
 
     /**

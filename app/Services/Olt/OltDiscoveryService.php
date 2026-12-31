@@ -20,7 +20,7 @@ class OltDiscoveryService
         'huawei' => ['display ont info', 'display gpon onu-state', 'display ont autofind all'],
         'zte' => ['show gpon onu', 'show gpon onu-state', 'show interface gpon-onu'],
         'vsol' => ['show onu', 'show gpon onu', 'show gpon onu-information', 'display onu'],
-        'aveis' => ['show onu', 'show gpon onu', 'show gpon onu-information', 'show gpon onu-state', 'display onu'],
+        'aveis' => ['show onu', 'show onu state', 'show onu information', 'show gpon onu', 'show gpon onu all', 'show gpon onu-information', 'show gpon onu-state', 'display onu'],
         'cdata' => ['show onu', 'show gpon onu information', 'show gpon onu'],
         'bdcom' => ['show gpon onu', 'show onu'],
         'fiberhome' => ['show onu', 'display onu', 'show gpon onu'],
@@ -48,7 +48,7 @@ class OltDiscoveryService
         'huawei' => ['display epon onu-info', 'display epon onu-state', 'display epon onu-information'],
         'zte' => ['show epon onu', 'show epon onu-state', 'show interface epon-onu'],
         'vsol' => ['show epon onu', 'show epon onu-information', 'display epon onu'],
-        'aveis' => ['show epon onu', 'show epon onu-information', 'show epon onu-state', 'display epon onu'],
+        'aveis' => ['show epon onu', 'show epon onu all', 'show epon onu state', 'show epon onu-information', 'show epon onu-info', 'show epon onu list', 'show onu state', 'display epon onu'],
         'cdata' => ['show epon onu', 'show epon onu-information', 'show onu'],
         'bdcom' => ['show epon onu', 'show onu'],
         'fiberhome' => ['show epon onu', 'display epon onu', 'show onu'],
@@ -97,7 +97,8 @@ class OltDiscoveryService
         try {
             $this->prepareSession();
 
-            $brand = self::detectBrand($this->readVersion());
+            $versionText = $this->readVersion();
+            $brand = self::detectBrand($versionText);
             $ponType = $olt->pon_type === 'epon' ? 'epon' : 'gpon';
             ['rows' => $rows, 'raw' => $raw, 'tried' => $tried] = $this->discover($brand, $ponType);
 
@@ -145,6 +146,20 @@ class OltDiscoveryService
             }
 
             $raw = mb_strlen($raw) > 4000 ? mb_substr($raw, 0, 4000)."\n… (truncated)" : $raw;
+
+            // Nothing parsed → hand the operator everything needed to pick
+            // the right commands: the version banner plus whatever `show ?`
+            // says this firmware actually supports.
+            if ($found === 0) {
+                $raw = trim("[version]\n".trim($versionText)."\n\n".$raw);
+
+                $help = $this->probeHelp();
+                if ($help !== '') {
+                    $raw = trim($raw."\n\n[help — commands this CLI supports]\n".$help);
+                }
+
+                $raw = mb_strlen($raw) > 6000 ? mb_substr($raw, 0, 6000)."\n… (truncated)" : $raw;
+            }
 
             $olt->forceFill(['is_online' => true, 'last_connected_at' => now()])->save();
 
@@ -399,6 +414,35 @@ class OltDiscoveryService
         }
 
         return ['raw' => implode("\n\n", $attempts), 'updated' => $updated];
+    }
+
+    /**
+     * Ask the CLI what commands it supports (run only when nothing parsed):
+     * `show ?` / `?` list the real sub-commands, which is how an unknown
+     * firmware's discovery commands get identified from the sync preview.
+     */
+    protected function probeHelp(): string
+    {
+        $attempts = [];
+
+        foreach (['show ?', '?', 'help'] as $command) {
+            try {
+                $text = $this->telnet->exec($command, 1.2, 6.0);
+            } catch (\Throwable $e) {
+                $attempts[] = '$ '.$command."\n[stopped] ".$e->getMessage();
+
+                break;
+            }
+
+            $attempts[] = '$ '.$command."\n".trim($text);
+
+            // A usable `show ?` already lists sub-commands — no need for more.
+            if ($command === 'show ?' && trim($text) !== '' && !self::looksLikeError($text)) {
+                break;
+            }
+        }
+
+        return implode("\n\n", $attempts);
     }
 
     protected static function detectBrand(string $text): string

@@ -192,6 +192,31 @@ OUT;
         $this->assertStringContainsString('Unrecognized', $result['raw']);
     }
 
+    public function test_sync_zero_result_preview_carries_version_and_help_probe(): void
+    {
+        $olt = $this->olt(['pon_type' => 'epon']);
+
+        // Every discovery command is unknown (like the real AV-OLT firmware),
+        // but `show ?` reveals what this CLI actually supports.
+        $this->fakeTelnet([
+            'version' => 'Firmware Version AV-OLT-XE08-L3_I_V3.5.6AVS_Rel',
+            'show ?' => "show epon\nshow system\nshow version",
+        ]);
+
+        $result = app(OltDiscoveryService::class)->sync($olt);
+
+        $this->assertTrue($result['ok']);
+        $this->assertSame(0, $result['found']);
+
+        // Version banner + help output are in the preview so the right
+        // discovery command can be picked without SSH-ing into the device.
+        $this->assertStringContainsString('[version]', $result['raw']);
+        $this->assertStringContainsString('AV-OLT-XE08-L3', $result['raw']);
+        $this->assertStringContainsString('[help — commands this CLI supports]', $result['raw']);
+        $this->assertStringContainsString('$ show ?', $result['raw']);
+        $this->assertStringContainsString("show epon\nshow system", $result['raw']);
+    }
+
     public function test_parse_rows_handles_zte_and_generic_formats(): void
     {
         $zte = <<<'OUT'
