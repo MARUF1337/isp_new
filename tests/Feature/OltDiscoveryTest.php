@@ -428,6 +428,168 @@ OUT);
         $this->assertSame([], OltDiscoveryService::parsePowerRows("GPON/1/1:4  Enable  Online  Match"));
     }
 
+    /**
+     * Context-tracking fake for the VSOL EPON optical process: records every
+     * "interface epon …" / "show onu … ctc opm_diag" step in $log and answers
+     * each opm_diag from a per-ONU power map keyed "port:id" => [rx, tx].
+     *
+     * @param  array<string, array{0: float, 1: float}>  $power
+     * @param  list<string>  $log
+     */
+    protected function eponOpticalTelnet(string $listOutput, array $power, ?array &$log = null): TelnetClient
+    {
+        $mock = $this->mock(TelnetClient::class);
+        $mock->shouldReceive('connect');
+        $mock->shouldReceive('login');
+        $mock->shouldReceive('close');
+        $mock->shouldReceive('lastPrompt')->andReturn('#');
+
+        $port = null;
+        $log = [];
+
+        $mock->shouldReceive('exec')->andReturnUsing(function (string $command) use (&$port, &$log, $listOutput, $power): string {
+            if (stripos($command, 'version') !== false) {
+                return 'VSOL V1600G EPON OLT Software V2.0';
+            }
+            if (str_starts_with($command, 'show epon onu')) {
+                return $listOutput;
+            }
+            if (str_starts_with($command, 'interface epon ')) {
+                $port = trim(substr($command, strlen('interface epon ')));
+                $log[] = 'interface '.$port;
+
+                return "Now in interface view: epon {$port}";
+            }
+            if (preg_match('/show onu (\d+) ctc opm_diag/', $command, $m)) {
+                $log[] = $port.':'.$m[1];
+                [$rx, $tx] = $power[$port.':'.$m[1]] ?? [null, null];
+
+                return sprintf(
+                    "ONU %s CTC OPM diagnostics\n  Rx Optical Power: %s dBm\n  Tx Optical Power: %s dBm",
+                    $m[1],
+                    $rx ?? 'N/A',
+                    $tx ?? 'N/A'
+                );
+            }
+
+            return '% Unrecognized command';
+        });
+
+        return $mock;
+    }
+
+    public function test_sync_epON_reads_rx_power_via_interface_and_ctc_opm_diag(): void
+    {
+        $olt = $this->olt(['pon_type' => 'epon']);
+
+        $list = <<<'OUT'
+OnuIndex AdminState  State       MatchState  SN
+EPON/0/1:1  Enable  Online      Match       HWTCaabbcc01
+EPON/0/1:2  Enable  Offline     Match       HWTCaabbcc02
+EPON/0/2:1  Enable  Online      Match       HWTCaabbcc03
+OUT;
+
+        $log = [];
+        $this->eponOpticalTelnet($list, [
+            '0/1:1' => [-19.83, 2.15],
+            '0/1:2' => [-24.10, 1.80],
+            '0/2:1' => [-21.55, 2.02],
+        ], $log);
+
+        $result = app(OltDiscoveryService::class)->sync($olt);
+
+        $this->assertTrue($result['ok']);
+        $this->assertSame(3, $result['found']);
+        $this->assertStringContainsString('Rx/Tx read from 3 ONU(s)', $result['message']);
+
+        // The documented VSOL process ran: enter each PON interface, then
+        // query each ONU inside it.
+        $this->assertSame([
+            'interface 0/1', '0/1:1', '0/1:2',
+            'interface 0/2', '0/2:1',
+        ], $log);
+
+        $this->assertStringContainsString('interface epon 0/1', $result['raw']);
+        $this->assertStringContainsString('show onu 1 ctc opm_diag', $result['raw']);
+        $this->assertStringContainsString('[optical]', $result['raw']);
+
+        $onu = OnuDevice::where('serial_number', 'HWTCaabbcc01')->firstOrFail();
+        $this->assertEqualsWithDelta(-19.83, (float) $onu->rx_power, 0.01);
+        $this->assertEqualsWithDelta(2.15, (float) $onu->tx_power, 0.01);
+
+        $offline = OnuDevice::where('serial_number', 'HWTCaabbcc02')->firstOrFail();
+        $this->assertEqualsWithDelta(-24.10, (float) $offline->rx_power, 0.01);
+        $this->assertFalse($offline->is_online);
+
+        $this->assertEqualsWithDelta(-21.55, (float) OnuDevice::where('serial_number', 'HWTCaabbcc03')->firstOrFail()->rx_power, 0.01);
+    }
+
+    public function test_sync_epON_queries_onus_without_a_reading_first(): void
+    {
+        $olt = $this->olt(['pon_type' => 'epon']);
+
+        $list = <<<'OUT'
+OnuIndex AdminState  State       MatchState  SN
+EPON/0/1:1  Enable  Online      Match       HWTCaabbcc01
+EPON/0/1:2  Enable  Offline     Match       HWTCaabbcc02
+EPON/0/2:1  Enable  Online      Match       HWTCaabbcc03
+OUT;
+
+        // One ONU already has a reading → it must be queried last so the
+        // batch fills the ONUs that are still blind.
+        OnuDevice::create([
+            'olt_id' => $olt->id,
+            'serial_number' => 'HWTCaabbcc01',
+            'pon_port' => '0/1',
+            'onu_id' => '1',
+            'is_online' => true,
+            'rx_power' => -20.00,
+        ]);
+
+        $log = [];
+        $this->eponOpticalTelnet($list, [
+            '0/1:1' => [-19.83, 2.15],
+            '0/1:2' => [-24.10, 1.80],
+            '0/2:1' => [-21.55, 2.02],
+        ], $log);
+
+        $result = app(OltDiscoveryService::class)->sync($olt);
+
+        $this->assertTrue($result['ok']);
+        $this->assertSame([
+            'interface 0/1', '0/1:2', '0/1:1',
+            'interface 0/2', '0/2:1',
+        ], $log);
+
+        // Refreshed with the fresh reading anyway
+        $this->assertEqualsWithDelta(-19.83, (float) OnuDevice::where('serial_number', 'HWTCaabbcc01')->firstOrFail()->rx_power, 0.01);
+    }
+
+    public function test_parse_power_text_reads_ctc_opm_diag_output(): void
+    {
+        [$rx, $tx] = OltDiscoveryService::parsePowerText(<<<'OUT'
+ONU 52 CTC OPM diagnostics
+  Rx Optical Power: -19.83 dBm
+  Tx Optical Power: 2.15 dBm
+OUT);
+
+        $this->assertSame(-19.83, $rx);
+        $this->assertSame(2.15, $tx);
+
+        // Both readings on one line (some firmwares join them)
+        [$rx, $tx] = OltDiscoveryService::parsePowerText('Rx Optical Power: -19.83 dBm, Tx Optical Power: 2.15 dBm');
+        $this->assertSame(-19.83, $rx);
+        $this->assertSame(2.15, $tx);
+
+        // TX-only output must not leak into rx
+        [$rx, $tx] = OltDiscoveryService::parsePowerText('Tx Optical Power: 2.15 dBm');
+        $this->assertNull($rx);
+        $this->assertSame(2.15, $tx);
+
+        // No readings at all
+        $this->assertSame([null, null], OltDiscoveryService::parsePowerText('% Unrecognized command'));
+    }
+
     public function test_sync_route_stores_the_result_and_show_page_has_the_button(): void
     {
         $olt = $this->olt();

@@ -36,6 +36,9 @@ class OltDiscoveryService
         'epon' => ['show epon onu optical', 'show onu optical', 'display epon onu optical-info', 'show epon onu optical-power'],
     ];
 
+    /** Max ONUs queried for `ctc opm_diag` in a single EPON sync run. */
+    protected const EPON_OPTICAL_BATCH = 40;
+
     /**
      * EPON variants, used when the OLT's PON Type is set to EPON (VSOL and
      * friends expose different CLI tables for EPON vs GPON).
@@ -125,9 +128,11 @@ class OltDiscoveryService
                     ->where('is_online', true)
                     ->update(['is_online' => false]);
 
-                // Best-effort: bulk optical command for Rx/Tx power readings.
+                // Best-effort: optical power (bulk command on GPON,
+                // per-ONU `ctc opm_diag` inside the PON interface on EPON).
+                $opticalUpdated = 0;
                 try {
-                    $opticalRaw = $this->applyOpticalData($olt, $ponType);
+                    ['raw' => $opticalRaw, 'updated' => $opticalUpdated] = $this->applyOpticalData($olt, $ponType);
                 } catch (\Throwable $e) {
                     $opticalRaw = '[optical] failed: '.$e->getMessage();
                 }
@@ -149,6 +154,9 @@ class OltDiscoveryService
                 $message = 'Brand: '.ucfirst($brand)." · {$found} ONUs found · {$online} online · {$offline} offline · {$unknown} unknown";
                 if ($indexOnly) {
                     $message .= ' · index-only (no SN in CLI output)';
+                }
+                if ($opticalUpdated > 0) {
+                    $message .= " · Rx/Tx read from {$opticalUpdated} ONU(s)";
                 }
             }
 
@@ -248,17 +256,27 @@ class OltDiscoveryService
     }
 
     /**
-     * Run bulk optical commands and write Rx/Tx power onto matching ONUs
-     * (by serial, falling back to PON port + ONU id). Best-effort: returns
-     * the raw CLI attempts for the preview, never throws to the caller's
-     * caller (sync() wraps this in its own try/catch).
+     * Fetch Rx/Tx optical power and write it onto the matching ONUs.
+     * Best-effort: returns the raw CLI attempts for the preview plus the
+     * number of ONUs updated, and never throws to the caller's caller
+     * (sync() wraps this in its own try/catch).
+     *
+     * @return array{raw: string, updated: int}
      */
-    protected function applyOpticalData(OltDevice $olt, string $ponType): string
+    protected function applyOpticalData(OltDevice $olt, string $ponType): array
     {
-        $commands = $ponType === 'epon' ? self::OPTICAL_COMMANDS['epon'] : self::OPTICAL_COMMANDS['gpon'];
+        if ($ponType === 'epon') {
+            // EPON OLTs (VSOL & friends) expose optical diagnostics per ONU
+            // inside the PON interface view — the vendor-supported process:
+            //   interface epon 0/1
+            //   show onu 52 ctc opm_diag
+            return $this->applyEponOptical($olt);
+        }
 
         $attempts = [];
-        foreach ($commands as $command) {
+        $updated = 0;
+
+        foreach (self::OPTICAL_COMMANDS['gpon'] as $command) {
             $out = $this->telnet->exec($command);
             $attempts[] = '$ '.$command."\n".trim($out);
 
@@ -297,13 +315,87 @@ class OltDiscoveryService
 
                 if ($update !== []) {
                     $onu->fill($update)->save();
+                    $updated++;
                 }
             }
 
             break; // first optical command that produced readings wins
         }
 
-        return implode("\n\n", $attempts);
+        return ['raw' => implode("\n\n", $attempts), 'updated' => $updated];
+    }
+
+    /**
+     * VSOL EPON optical process: for every PON port enter
+     * `interface epon 0/X` and query each ONU with
+     * `show onu <id> ctc opm_diag`, saving Rx/Tx dBm onto the row.
+     * Batched so one sync stays within request time — ONUs without a
+     * reading are always picked first, so the next sync fills the rest.
+     *
+     * @return array{raw: string, updated: int}
+     */
+    protected function applyEponOptical(OltDevice $olt): array
+    {
+        $attempts = [];
+        $updated = 0;
+
+        // ONUs without a reading first (so batches fill the whole OLT over
+        // successive syncs), then by port/id for stable grouping.
+        $ports = OnuDevice::where('olt_id', $olt->id)
+            ->orderByRaw('(rx_power IS NULL) DESC')
+            ->orderBy('pon_port')
+            ->orderBy('onu_id')
+            ->get()
+            ->filter(function (OnuDevice $onu): bool {
+                $id = (string) $onu->onu_id;
+
+                return $onu->pon_port !== null
+                    && preg_match('/^\d+\/\d+$/', $onu->pon_port)
+                    && ctype_digit($id);
+            })
+            ->take(self::EPON_OPTICAL_BATCH)
+            ->groupBy('pon_port');
+
+        foreach ($ports as $port => $onus) {
+            try {
+                $switch = 'interface epon '.$port;
+                $attempts[] = '$ '.$switch."\n".trim($this->telnet->exec($switch));
+            } catch (\Throwable $e) {
+                $attempts[] = '[stopped] '.$e->getMessage();
+
+                break;
+            }
+
+            foreach ($onus as $onu) {
+                $command = 'show onu '.$onu->onu_id.' ctc opm_diag';
+
+                try {
+                    $out = $this->telnet->exec($command);
+                } catch (\Throwable $e) {
+                    $attempts[] = '[stopped] '.$e->getMessage();
+
+                    break 2;
+                }
+
+                $attempts[] = '$ '.$command."\n".trim($out);
+
+                [$rx, $tx] = self::parsePowerText($out);
+                $update = [];
+                if ($rx !== null) {
+                    $update['rx_power'] = $rx;
+                }
+                if ($tx !== null) {
+                    $update['tx_power'] = $tx;
+                }
+
+                if ($update !== []) {
+                    $onu->fill($update)->save();
+                    $updated++;
+                }
+            }
+        }
+
+        return ['raw' => implode("\n\n", $attempts), 'updated' => $updated];
     }
 
     protected static function detectBrand(string $text): string
@@ -485,6 +577,32 @@ class OltDiscoveryService
         return array_values($rows);
     }
 
+    /**
+     * Rx/Tx dBm from a single command's output (e.g. `show onu 52 ctc
+     * opm_diag`), where the values are labelled lines with no ONU index.
+     *
+     * @return array{0: ?float, 1: ?float} [rx, tx]
+     */
+    public static function parsePowerText(string $text): array
+    {
+        $rx = null;
+        $tx = null;
+
+        foreach (preg_split('/\r?\n/', $text) ?: [] as $line) {
+            if ($rx === null) {
+                $rx = self::extractRxPower($line);
+            }
+            if ($tx === null) {
+                $tx = self::extractTxPower($line);
+            }
+            if ($rx !== null && $tx !== null) {
+                break;
+            }
+        }
+
+        return [$rx, $tx];
+    }
+
     protected static function extractSerial(string $line): ?string
     {
         // Explicit serial first: "S/N: HWTC1234" / "serial=4857544311223344"
@@ -574,7 +692,8 @@ class OltDiscoveryService
 
     protected static function extractRxPower(string $line): ?float
     {
-        if (preg_match('/\brx[^-\d]{0,12}(-?\d+\.\d+)/i', $line, $m)) {
+        // Gap up to 30 chars so "Rx Optical Power: -19.83 dBm" matches.
+        if (preg_match('/\brx[^-\d]{0,30}(-?\d+\.\d+)/i', $line, $m)) {
             return (float) $m[1];
         }
 
@@ -589,7 +708,7 @@ class OltDiscoveryService
 
     protected static function extractTxPower(string $line): ?float
     {
-        if (preg_match('/\btx[^-\d]{0,12}(-?\d+\.\d+)/i', $line, $m)) {
+        if (preg_match('/\btx[^-\d]{0,30}(-?\d+\.\d+)/i', $line, $m)) {
             return (float) $m[1];
         }
 
