@@ -20,7 +20,7 @@ class OltDiscoveryService
         'huawei' => ['display ont info', 'display gpon onu-state', 'display ont autofind all'],
         'zte' => ['show gpon onu', 'show gpon onu-state', 'show interface gpon-onu'],
         'vsol' => ['show onu', 'show gpon onu', 'show gpon onu-information', 'display onu'],
-        'aveis' => ['show onu', 'show onu state', 'show onu information', 'show gpon onu', 'show gpon onu all', 'show gpon onu-information', 'show gpon onu-state', 'display onu'],
+        'aveis' => ['show onu-info', 'show onu-version', 'show onu information', 'show onu state', 'show gpon onu', 'show gpon onu all', 'show gpon onu-information', 'show gpon onu-state', 'display onu'],
         'cdata' => ['show onu', 'show gpon onu information', 'show gpon onu'],
         'bdcom' => ['show gpon onu', 'show onu'],
         'fiberhome' => ['show onu', 'display onu', 'show gpon onu'],
@@ -33,8 +33,8 @@ class OltDiscoveryService
      * succeeds, so the ONU table can show real power readings.
      */
     protected const OPTICAL_COMMANDS = [
-        'gpon' => ['show gpon onu optical', 'show onu optical', 'display ont optical-info', 'show gpon onu optical-power', 'display gpon onu optical'],
-        'epon' => ['show epon onu optical', 'show onu optical', 'display epon onu optical-info', 'show epon onu optical-power'],
+        'gpon' => ['show gpon onu optical', 'show onu optical', 'display ont optical-info', 'show gpon onu optical-power', 'display gpon onu optical', 'show optical-diag', 'show optical-rssi'],
+        'epon' => ['show epon onu optical', 'show onu optical', 'display epon onu optical-info', 'show epon onu optical-power', 'show optical-diag', 'show optical-rssi'],
     ];
 
     /** Max ONUs queried for `ctc opm_diag` in a single EPON sync run. */
@@ -48,7 +48,7 @@ class OltDiscoveryService
         'huawei' => ['display epon onu-info', 'display epon onu-state', 'display epon onu-information'],
         'zte' => ['show epon onu', 'show epon onu-state', 'show interface epon-onu'],
         'vsol' => ['show epon onu', 'show epon onu-information', 'display epon onu'],
-        'aveis' => ['show epon onu', 'show epon onu all', 'show epon onu state', 'show epon onu-information', 'show epon onu-info', 'show epon onu list', 'show onu state', 'display epon onu'],
+        'aveis' => ['show onu-info', 'show onu-version', 'show onu state', 'show onu information'],
         'cdata' => ['show epon onu', 'show epon onu-information', 'show onu'],
         'bdcom' => ['show epon onu', 'show onu'],
         'fiberhome' => ['show epon onu', 'display epon onu', 'show onu'],
@@ -283,18 +283,37 @@ class OltDiscoveryService
      */
     protected function applyOpticalData(OltDevice $olt, string $ponType): array
     {
-        if ($ponType === 'epon') {
-            // EPON OLTs (VSOL & friends) expose optical diagnostics per ONU
-            // inside the PON interface view — the vendor-supported process:
-            //   interface epon 0/1
-            //   show onu 52 ctc opm_diag
-            return $this->applyEponOptical($olt);
+        $bulk = $this->applyBulkOptical($olt, $ponType);
+
+        if ($bulk['updated'] > 0 || $ponType !== 'epon') {
+            return $bulk;
         }
 
+        // EPON fallback (VSOL-style): per-ONU optical diagnostics inside the
+        // PON interface view — only when no bulk command (e.g. the Aveis
+        // `show optical-diag`) produced readings:
+        //   interface epon 0/1
+        //   show onu 52 ctc opm_diag
+        $perOnu = $this->applyEponOptical($olt);
+
+        return [
+            'raw' => trim($bulk['raw']."\n\n".$perOnu['raw']),
+            'updated' => $perOnu['updated'],
+        ];
+    }
+
+    /**
+     * Bulk `show … optical` commands (per PON type) → Rx/Tx onto matching
+     * ONUs (by serial, falling back to PON port + ONU id).
+     *
+     * @return array{raw: string, updated: int}
+     */
+    protected function applyBulkOptical(OltDevice $olt, string $ponType): array
+    {
         $attempts = [];
         $updated = 0;
 
-        foreach (self::OPTICAL_COMMANDS['gpon'] as $command) {
+        foreach (self::OPTICAL_COMMANDS[$ponType] as $command) {
             $out = $this->telnet->exec($command);
             $attempts[] = '$ '.$command."\n".trim($out);
 
@@ -539,7 +558,7 @@ class OltDiscoveryService
                 continue;
             }
 
-            if (! preg_match('/\b((?:(?:gpon|epon|pon)\/?\s*)?\d+\/\d+(?:\/\d+)?(?::\d+)?)\b/i', $line, $m)) {
+            if (! preg_match('/\b((?:(?:gpon|epon|pon|onu)\/?\s*)?\d+\/\d+(?:\/\d+)?(?::\d+)?)\b/i', $line, $m)) {
                 continue;
             }
 

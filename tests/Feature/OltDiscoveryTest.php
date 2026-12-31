@@ -246,6 +246,43 @@ OUT;
         $this->assertSame([], OltDiscoveryService::parseRows("% Unrecognized command\r\nBad input\r\nVersion 1.0"));
     }
 
+    public function test_sync_detects_aveis_brand_and_parses_onu_prefix_format(): void
+    {
+        $olt = $this->olt();
+
+        // Aveis uses lowercase 'onu-info' and 'onu-version' commands, and the
+        // ONU list has lowercase ONU/ prefix (not GPON/EPON/).
+        $this->fakeTelnet([
+            'version' => 'AVEIS GEPON OLT Software V3.5',
+            'show onu-info' => <<<'OUT'
+OnuIndex AdminState  State       MatchState  SN
+ONU/1/1:1  Enable  Online      Match       HWTCaabbcc01
+ONU/1/1:2  Enable  Offline     Match       HWTCaabbcc02
+ONU/2/1:1  Enable  Online      Match       HWTCaabbcc03
+OUT,
+        ]);
+
+        $result = app(OltDiscoveryService::class)->sync($olt);
+
+        $this->assertTrue($result['ok']);
+        $this->assertSame('aveis', $result['brand']);
+        $this->assertSame(3, $result['found']);
+        $this->assertSame(2, $result['online']);
+        $this->assertSame(1, $result['offline']);
+
+        $this->assertStringContainsString('$ show onu-info', $result['raw']);
+
+        $onu = OnuDevice::where('serial_number', 'HWTCaabbcc01')->firstOrFail();
+        $this->assertSame('1/1', $onu->pon_port);
+        $this->assertSame('1', $onu->onu_id);
+
+        $offline = OnuDevice::where('serial_number', 'HWTCaabbcc02')->firstOrFail();
+        $this->assertSame('1/1', $offline->pon_port);
+        $this->assertFalse($offline->is_online);
+
+        $this->assertSame('2/1', OnuDevice::where('serial_number', 'HWTCaabbcc03')->firstOrFail()->pon_port);
+    }
+
     public function test_sync_uses_epon_commands_when_pon_type_is_epon(): void
     {
         $olt = $this->olt(['pon_type' => 'epon']);
