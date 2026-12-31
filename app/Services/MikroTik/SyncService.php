@@ -176,9 +176,14 @@ class SyncService
             }
 
             $secret = $routerUsers->get($username);
-            $expectedProfile = in_array($customer->status, ['pending_activation', 'suspended'], true)
-                ? (RouterProfile::expiredFor($customer)?->name ?? '')
-                : ($customer->package->routerProfile->name ?? '');
+            $paidProfile = $customer->package->routerProfile->name ?? '';
+            $expectedProfile = match (true) {
+                in_array($customer->status, ['pending_activation', 'suspended'], true) =>
+                    RouterProfile::expiredFor($customer)?->name ?? '',
+                $customer->status === 'expired' =>
+                    RouterProfile::expiredFor($customer)?->name ?? $paidProfile,
+                default => $paidProfile,
+            };
             if (($secret['profile'] ?? '') !== $expectedProfile) {
                 $profileMismatch[] = [
                     'customer_id' => $customer->customer_id,

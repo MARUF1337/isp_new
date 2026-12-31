@@ -314,6 +314,33 @@ class PackageProfileTest extends TestCase
         $this->assertTrue($service->provisionCustomer($client)['ok']);
     }
 
+    public function test_expiry_disables_the_secret_and_moves_it_to_the_expired_profile(): void
+    {
+        $client = $this->monthlyClient();
+        $this->configureSuspension($client);
+        $client->update([
+            'pppoe_username'=>'alice', 'status'=>'active', 'advance_balance'=>0,
+            'expiration_date'=>'2028-01-31', 'expiration_time'=>'14:38:00',
+        ]);
+
+        $api = \Mockery::mock(\App\Services\MikroTik\RouterOsApi::class);
+        $api->shouldReceive('command')->with('/ppp/secret/print', [], ['?name=alice'])->once()
+            ->andReturn([['.id'=>'*1', 'comment'=>$client->routerComment(), 'profile'=>'Plan', 'disabled'=>'false']]);
+        $api->shouldReceive('command')->with('/ppp/secret/set', ['=.id=*1','=profile=Expired','=disabled=yes'])->once()
+            ->andReturn([['!type'=>'!done']]);
+        $api->shouldReceive('disconnect')->twice();
+
+        $service = \Mockery::mock(ProvisioningService::class)->makePartial()->shouldAllowMockingProtectedMethods();
+        $service->shouldReceive('connect')->twice()->andReturn($api);
+        $this->app->instance(ProvisioningService::class, $service);
+
+        $this->travelTo(Carbon::parse('2028-01-31 14:38:00'));
+        $this->artisan('minju:process-expirations')->assertSuccessful();
+
+        $this->assertSame('expired', $client->fresh()->status);
+        $this->assertSame('provisioned', $client->fresh()->provisioning_status);
+    }
+
     public function test_wallet_charges_package_once_at_expiry(): void
     {
         $client = $this->monthlyClient();

@@ -41,9 +41,16 @@ class ProcessExpirations extends Command
             }
             $count++;
 
-            // Router ops are failure-tolerant: if offline, they will be retried next run.
-            $mikrotik->disableCustomer($customer);
+            // Router ops are failure-tolerant: a connection failure stays queued and
+            // is retried in the queued loop below. The secret is disabled and moved
+            // to the configured expired profile (see ProvisioningService::toggleSecret).
+            $disabled = $mikrotik->disableCustomer($customer->fresh() ?? $customer);
             $mikrotik->disconnectSession($customer);
+            $customer->update([
+                'provisioning_status' => ($disabled['ok'] ?? false)
+                    ? 'provisioned'
+                    : (($disabled['queued'] ?? false) ? 'queued' : 'failed'),
+            ]);
 
             $this->line("Expired: {$customer->customer_id} ({$customer->full_name})");
         }
@@ -58,7 +65,23 @@ class ProcessExpirations extends Command
             ->get();
 
         foreach ($queued as $customer) {
-            if (in_array($customer->status, ['expired', 'disabled', 'left'])) {
+            if ($customer->status === 'expired') {
+                // Expiry ran while the router was unreachable: retry disable + expired-profile shift.
+                $res = $mikrotik->disableCustomer($customer);
+                if ($res['ok'] ?? false) {
+                    $mikrotik->disconnectSession($customer);
+                }
+                $customer->update([
+                    'provisioning_status' => ($res['ok'] ?? false)
+                        ? 'provisioned'
+                        : (($res['queued'] ?? false) ? 'queued' : 'failed'),
+                ]);
+
+                $this->line(($res['ok'] ?? false ? 'Expired state applied: ' : 'Retry failed: ') . $customer->customer_id);
+                continue;
+            }
+
+            if (in_array($customer->status, ['disabled', 'left'], true)) {
                 continue;
             }
 

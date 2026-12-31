@@ -132,10 +132,17 @@ This single cron drives all automation:
 
 | Job | Frequency | Purpose |
 |---|---|---|
-| `minju:process-expirations` | every 5 min | Disable expired PPP secrets, disconnect sessions, notify |
+| `minju:process-expirations` | every 5 min | Disable expired PPP secrets, move them to the expired profile, disconnect sessions, retry queued router ops |
 | `minju:sync-router-status` | every 5 min | Refresh router online/offline + CPU/uptime |
 | `queue:work --stop-when-empty` | every minute | Drain pending MikroTik operations (database queue) |
 | Retry queued router ops | on demand | Router offline handling — operations auto-retry |
+
+One-time backfill (after configuring **Setup Settings → Expired Profiles**): move accounts
+that expired *before* the expired-profile shift existed onto the expired profile:
+
+```bash
+php artisan minju:sync-expired-profiles
+```
 
 > [!TIP]
 > If `/usr/local/bin/php` doesn't exist, find the CLI binary in cPanel

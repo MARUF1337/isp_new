@@ -104,7 +104,7 @@ class ProvisioningService
         $router = $customer->router;
 
         try {
-            $api = RouterManager::api($router);
+            $api = $this->connect($router);
         } catch (MikroTikException $e) {
             return ['ok' => false, 'queued' => true, 'message' => $e->getMessage()];
         }
@@ -133,19 +133,38 @@ class ProvisioningService
         }
 
         $isDisabled = ($row['disabled'] ?? 'false') === 'true';
-        if ($disable === $isDisabled) {
+
+        // Expiry: also move the secret to the configured expired profile so the
+        // router mirrors the billing panel state (renewal re-applies the paid profile).
+        $attributes = [];
+        $movedToExpired = false;
+        if ($disable && $customer->status === 'expired'
+            && ($expiredName = RouterProfile::expiredFor($customer)?->name)
+            && ($row['profile'] ?? '') !== $expiredName) {
+            $attributes[] = '=profile=' . $expiredName;
+            $movedToExpired = true;
+        }
+
+        if ($disable === $isDisabled && !$movedToExpired) {
             return ['ok' => true, 'message' => $disable ? 'Already disabled.' : 'Already enabled.'];
         }
 
+        if ($disable !== $isDisabled) {
+            $attributes[] = $disable ? '=disabled=yes' : '=disabled=no';
+        }
+
         try {
-            $api = RouterManager::api($router);
-            $set = $disable ? '=disabled=yes' : '=disabled=no';
-            $res = $api->command($path . '/set', ['=.id=' . $row['.id'], $set]);
+            $api = $this->connect($router);
+            $res = $api->command($path . '/set', array_merge(['=.id=' . $row['.id']], $attributes));
             $api->disconnect();
 
-            return ($res === null || RouterOsApi::isTrap($res))
-                ? ['ok' => false, 'message' => RouterOsApi::trapMessage($res) ?: 'MikroTik rejected the change.']
-                : ['ok' => true, 'message' => $disable ? 'Account disabled on router.' : 'Account enabled on router.'];
+            if ($res === null || RouterOsApi::isTrap($res)) {
+                return ['ok' => false, 'message' => RouterOsApi::trapMessage($res) ?: 'MikroTik rejected the change.'];
+            }
+
+            return ['ok' => true, 'message' => $movedToExpired
+                ? 'Account disabled and moved to the expired profile.'
+                : ($disable ? 'Account disabled on router.' : 'Account enabled on router.')];
         } catch (MikroTikException $e) {
             return ['ok' => false, 'queued' => true, 'message' => $e->getMessage()];
         }
