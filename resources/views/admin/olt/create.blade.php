@@ -4,7 +4,12 @@
 @section('content')
 @include('admin.partials._page-header', ['title' => 'Add OLT Device'])
 
-<form method="POST" action="{{ route('admin.olt.store') }}" class="max-w-xl">
+<form method="POST" action="{{ route('admin.olt.store') }}" class="max-w-xl"
+      x-data="{
+          proto: '{{ old('connection_protocol', 'snmp') }}',
+          snmpVer: '{{ old('snmp_version', '2c') }}',
+          secLvl: '{{ old('snmp_security_level', '') }}'
+      }">
     @csrf
     <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6">
         <div class="grid md:grid-cols-2 gap-4">
@@ -16,94 +21,117 @@
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Host / IP <span class="text-rose-500">*</span></label>
                 <input type="text" name="host" value="{{ old('host') }}" required placeholder="e.g. 10.10.10.1" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
             </div>
-            <div>
+            <div class="md:col-span-2">
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Management Protocol <span class="text-rose-500">*</span></label>
-                <select name="connection_protocol" required class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+                <select name="connection_protocol" x-model="proto" required class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
                     <option value="snmp" @selected(old('connection_protocol', 'snmp') === 'snmp')>SNMP</option>
                     <option value="telnet" @selected(old('connection_protocol') === 'telnet')>Telnet</option>
                     <option value="web" @selected(old('connection_protocol') === 'web')>Web (HTTP/HTTPS)</option>
                 </select>
-                <p class="mt-1 text-xs text-gray-500">Protocol used as the primary management connection for this OLT.</p>
+                <p class="mt-1 text-xs text-gray-500">Choose how this panel connects to the OLT — only the selected protocol's settings are shown below.</p>
             </div>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMP Port</label>
-                <input type="number" name="snmp_port" value="{{ old('snmp_port', 161) }}" min="1" max="65535" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+
+            {{-- ============ SNMP ============ --}}
+            <div class="md:col-span-2 pt-3 mt-1 border-t border-gray-100 dark:border-gray-700" x-show="proto === 'snmp'" x-cloak>
+                <h3 class="text-sm font-semibold text-gray-900 dark:text-white">SNMP Settings</h3>
+                <p class="text-xs text-gray-500">Counters, status and ONU info are polled over SNMP (UDP).</p>
             </div>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMP Community</label>
-                <input type="password" name="snmp_community" value="{{ old('snmp_community', 'public') }}" autocomplete="new-password" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            <div x-show="proto === 'snmp'" x-cloak>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMP Port <span class="text-rose-500">*</span></label>
+                <input type="number" name="snmp_port" value="{{ old('snmp_port', 161) }}" min="1" max="65535" :required="proto === 'snmp'" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
             </div>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMP Version</label>
-                <select name="snmp_version" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            <div x-show="proto === 'snmp'" x-cloak>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMP Version <span class="text-rose-500">*</span></label>
+                <select name="snmp_version" x-model="snmpVer" :required="proto === 'snmp'" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
                     @foreach(['1', '2c', '3'] as $v)<option value="{{ $v }}" @selected(old('snmp_version', '2c') === $v)>{{ $v }}</option>@endforeach
                 </select>
             </div>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Web Protocol</label>
-                <select name="web_protocol" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
-                    <option value="http" @selected(old('web_protocol', 'http') === 'http')>HTTP</option>
-                    <option value="https" @selected(old('web_protocol') === 'https')>HTTPS</option>
-                </select>
+            <div x-show="proto === 'snmp' && snmpVer !== '3'" x-cloak>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMP Community <span class="text-rose-500">*</span></label>
+                <input type="password" name="snmp_community" value="{{ old('snmp_community', 'public') }}" autocomplete="new-password" :required="proto === 'snmp' && snmpVer !== '3'" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
             </div>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Web Port</label>
-                <input type="number" name="web_port" value="{{ old('web_port', 80) }}" min="1" max="65535" required class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            <div x-show="proto === 'snmp' && snmpVer === '3'" x-cloak>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMPv3 Username <span class="text-rose-500">*</span></label>
+                <input type="text" name="snmp_username" value="{{ old('snmp_username') }}" autocomplete="off" :required="proto === 'snmp' && snmpVer === '3'" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
             </div>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Web Username</label>
-                <input type="text" name="web_username" value="{{ old('web_username') }}" autocomplete="off" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
-            </div>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Web Password</label>
-                <input type="password" name="web_password" autocomplete="new-password" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
-            </div>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Telnet Port</label>
-                <input type="number" name="telnet_port" value="{{ old('telnet_port', 23) }}" min="1" max="65535" required class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
-            </div>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Telnet Username</label>
-                <input type="text" name="telnet_username" value="{{ old('telnet_username') }}" autocomplete="off" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
-            </div>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Telnet Password</label>
-                <input type="password" name="telnet_password" autocomplete="new-password" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
-            </div>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMPv3 Username</label>
-                <input type="text" name="snmp_username" value="{{ old('snmp_username') }}" autocomplete="off" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
-            </div>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMPv3 Security Level</label>
-                <select name="snmp_security_level" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
-                    <option value="">Not used</option>
+            <div x-show="proto === 'snmp' && snmpVer === '3'" x-cloak>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMPv3 Security Level <span class="text-rose-500">*</span></label>
+                <select name="snmp_security_level" x-model="secLvl" :required="proto === 'snmp' && snmpVer === '3'" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+                    <option value="">— Select —</option>
                     @foreach(['noAuthNoPriv', 'authNoPriv', 'authPriv'] as $level)<option value="{{ $level }}" @selected(old('snmp_security_level') === $level)>{{ $level }}</option>@endforeach
                 </select>
             </div>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMPv3 Auth Protocol</label>
-                <select name="snmp_auth_protocol" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
-                    <option value="">Not used</option>
+            <div x-show="proto === 'snmp' && snmpVer === '3' && (secLvl === 'authNoPriv' || secLvl === 'authPriv')" x-cloak>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMPv3 Auth Protocol <span class="text-rose-500">*</span></label>
+                <select name="snmp_auth_protocol" :required="proto === 'snmp' && snmpVer === '3' && (secLvl === 'authNoPriv' || secLvl === 'authPriv')" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+                    <option value="">— Select —</option>
                     <option value="MD5" @selected(old('snmp_auth_protocol') === 'MD5')>MD5</option>
                     <option value="SHA" @selected(old('snmp_auth_protocol') === 'SHA')>SHA</option>
                     <option value="SHA256" @selected(old('snmp_auth_protocol') === 'SHA256')>SHA-256</option>
                 </select>
             </div>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMPv3 Auth Password</label>
-                <input type="password" name="snmp_auth_password" autocomplete="new-password" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            <div x-show="proto === 'snmp' && snmpVer === '3' && (secLvl === 'authNoPriv' || secLvl === 'authPriv')" x-cloak>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMPv3 Auth Password <span class="text-rose-500">*</span></label>
+                <input type="password" name="snmp_auth_password" autocomplete="new-password" :required="proto === 'snmp' && snmpVer === '3' && (secLvl === 'authNoPriv' || secLvl === 'authPriv')" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
             </div>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMPv3 Privacy Protocol</label>
-                <select name="snmp_privacy_protocol" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
-                    <option value="">Not used</option>
+            <div x-show="proto === 'snmp' && snmpVer === '3' && secLvl === 'authPriv'" x-cloak>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMPv3 Privacy Protocol <span class="text-rose-500">*</span></label>
+                <select name="snmp_privacy_protocol" :required="proto === 'snmp' && snmpVer === '3' && secLvl === 'authPriv'" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+                    <option value="">— Select —</option>
                     @foreach(['DES', 'AES'] as $protocol)<option value="{{ $protocol }}" @selected(old('snmp_privacy_protocol') === $protocol)>{{ $protocol }}</option>@endforeach
                 </select>
             </div>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMPv3 Privacy Password</label>
-                <input type="password" name="snmp_privacy_password" autocomplete="new-password" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            <div x-show="proto === 'snmp' && snmpVer === '3' && secLvl === 'authPriv'" x-cloak>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">SNMPv3 Privacy Password <span class="text-rose-500">*</span></label>
+                <input type="password" name="snmp_privacy_password" autocomplete="new-password" :required="proto === 'snmp' && snmpVer === '3' && secLvl === 'authPriv'" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            </div>
+
+            {{-- ============ WEB ============ --}}
+            <div class="md:col-span-2 pt-3 mt-1 border-t border-gray-100 dark:border-gray-700" x-show="proto === 'web'" x-cloak>
+                <h3 class="text-sm font-semibold text-gray-900 dark:text-white">Web Settings</h3>
+                <p class="text-xs text-gray-500">Management over the OLT's HTTP/HTTPS web interface.</p>
+            </div>
+            <div x-show="proto === 'web'" x-cloak>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Web Protocol <span class="text-rose-500">*</span></label>
+                <select name="web_protocol" required class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+                    <option value="http" @selected(old('web_protocol', 'http') === 'http')>HTTP</option>
+                    <option value="https" @selected(old('web_protocol') === 'https')>HTTPS</option>
+                </select>
+            </div>
+            <div x-show="proto === 'web'" x-cloak>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Web Port <span class="text-rose-500">*</span></label>
+                <input type="number" name="web_port" value="{{ old('web_port', 80) }}" min="1" max="65535" :required="proto === 'web'" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            </div>
+            <div x-show="proto === 'web'" x-cloak>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Web Username <span class="text-rose-500">*</span></label>
+                <input type="text" name="web_username" value="{{ old('web_username') }}" autocomplete="off" :required="proto === 'web'" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            </div>
+            <div x-show="proto === 'web'" x-cloak>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Web Password <span class="text-rose-500">*</span></label>
+                <input type="password" name="web_password" autocomplete="new-password" :required="proto === 'web'" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            </div>
+
+            {{-- ============ TELNET ============ --}}
+            <div class="md:col-span-2 pt-3 mt-1 border-t border-gray-100 dark:border-gray-700" x-show="proto === 'telnet'" x-cloak>
+                <h3 class="text-sm font-semibold text-gray-900 dark:text-white">Telnet Settings</h3>
+                <p class="text-xs text-gray-500">CLI access over Telnet for provisioning commands.</p>
+            </div>
+            <div x-show="proto === 'telnet'" x-cloak>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Telnet Port <span class="text-rose-500">*</span></label>
+                <input type="number" name="telnet_port" value="{{ old('telnet_port', 23) }}" min="1" max="65535" :required="proto === 'telnet'" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            </div>
+            <div x-show="proto === 'telnet'" x-cloak>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Telnet Username <span class="text-rose-500">*</span></label>
+                <input type="text" name="telnet_username" value="{{ old('telnet_username') }}" autocomplete="off" :required="proto === 'telnet'" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            </div>
+            <div x-show="proto === 'telnet'" x-cloak>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Telnet Password <span class="text-rose-500">*</span></label>
+                <input type="password" name="telnet_password" autocomplete="new-password" :required="proto === 'telnet'" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
+            </div>
+
+            {{-- ============ DEVICE INFO ============ --}}
+            <div class="md:col-span-2 pt-3 mt-1 border-t border-gray-100 dark:border-gray-700">
+                <h3 class="text-sm font-semibold text-gray-900 dark:text-white">Device Information</h3>
             </div>
             <div>
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Brand</label>
