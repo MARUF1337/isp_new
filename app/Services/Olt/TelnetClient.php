@@ -17,6 +17,8 @@ class TelnetClient
 
     protected string $lastPrompt = '';
 
+    protected bool $closed = false;
+
     /** @throws OltConnectionException */
     public function connect(string $host, int $port, float $timeout = 5.0): void
     {
@@ -33,6 +35,7 @@ class TelnetClient
         stream_set_timeout($socket, 0, 200000);
         $this->socket = $socket;
         $this->lastPrompt = '';
+        $this->closed = false;
     }
 
     /** @throws OltConnectionException */
@@ -40,7 +43,14 @@ class TelnetClient
     {
         $this->requireSocket();
 
-        $text = $this->readUntil(['login:', 'username:', 'password:', '#', '>', '$'], 1.0, $timeout);
+        $needles = ['login:', 'username:', 'password:', '#', '>', '$'];
+        $text = $this->readUntil($needles, 1.0, $timeout);
+
+        // Some CLIs stay silent until Enter is pressed.
+        if (trim($text) === '' && ! $this->closed) {
+            $this->write("\r\n");
+            $text = $this->readUntil($needles, 1.0, 4.0);
+        }
 
         if (preg_match('/(login|username)\s*:/i', $text)) {
             $this->write($username."\r\n");
@@ -68,8 +78,10 @@ class TelnetClient
     }
 
     /**
-     * Send one CLI command and return the raw reply (echo + output + prompt).
-     * Returns an empty string when the device stays silent.
+     * Send one CLI command and return the raw reply (echo + output + prompt),
+     * advancing "--More--" pagers automatically.
+     *
+     * @throws OltConnectionException when the device closes the connection
      */
     public function exec(string $command, float $idle = 0.8, float $max = 12.0): string
     {
@@ -77,7 +89,19 @@ class TelnetClient
         $this->write($command."\r\n");
 
         $text = $this->readUntil(null, $idle, $max);
+
+        $pages = 0;
+        while ($pages < 25 && ! $this->closed && preg_match('/--\s*more\b/i', $text)) {
+            $this->write(' ');
+            $text .= $this->readUntil(null, $idle, $max);
+            $pages++;
+        }
+
         $this->lastPrompt = self::promptChar($text);
+
+        if ($text === '' && $this->closed) {
+            throw new OltConnectionException('connection closed by device');
+        }
 
         return $text;
     }
@@ -89,6 +113,7 @@ class TelnetClient
         }
         $this->socket = null;
         $this->lastPrompt = '';
+        $this->closed = false;
     }
 
     /** @throws OltConnectionException */
@@ -140,7 +165,8 @@ class TelnetClient
             if ($selected > 0) {
                 $chunk = @fread($this->socket, 8192);
                 if ($chunk === '' || $chunk === false) {
-                    break; // connection closed by device
+                    $this->closed = true; // connection closed by device
+                    break;
                 }
                 $buffer .= self::clean($chunk);
                 $lastData = microtime(true);

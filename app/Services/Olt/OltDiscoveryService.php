@@ -19,12 +19,21 @@ class OltDiscoveryService
     protected const ONU_COMMANDS = [
         'huawei' => ['display ont info', 'display gpon onu-state', 'display ont autofind all'],
         'zte' => ['show gpon onu', 'show gpon onu-state', 'show interface gpon-onu'],
-        'vsol' => ['show onu', 'show gpon onu', 'display onu'],
+        'vsol' => ['show onu', 'show gpon onu', 'show gpon onu-information', 'display onu'],
         'cdata' => ['show onu', 'show gpon onu information', 'show gpon onu'],
         'bdcom' => ['show gpon onu', 'show onu'],
         'fiberhome' => ['show onu', 'display onu', 'show gpon onu'],
         'nokia' => ['display ont info', 'show onu'],
-        'generic' => ['show onu', 'show gpon onu', 'display onu', 'display ont info', 'show gpon onu-state', 'display gpon onu-state'],
+        'generic' => ['show onu', 'show gpon onu', 'display onu', 'display ont info', 'show gpon onu-state', 'display gpon onu-state', 'show gpon onu-information'],
+    ];
+
+    /**
+     * Bulk optical-power commands (Rx/Tx dBm) tried after the list command
+     * succeeds, so the ONU table can show real power readings.
+     */
+    protected const OPTICAL_COMMANDS = [
+        'gpon' => ['show gpon onu optical', 'show onu optical', 'display ont optical-info', 'show gpon onu optical-power', 'display gpon onu optical'],
+        'epon' => ['show epon onu optical', 'show onu optical', 'display epon onu optical-info', 'show epon onu optical-power'],
     ];
 
     /**
@@ -84,16 +93,19 @@ class OltDiscoveryService
 
             $brand = self::detectBrand($this->readVersion());
             $ponType = $olt->pon_type === 'epon' ? 'epon' : 'gpon';
-            [$rows, $raw] = $this->discover($brand, $ponType);
-            $raw = mb_substr($raw, -2000);
+            ['rows' => $rows, 'raw' => $raw, 'tried' => $tried] = $this->discover($brand, $ponType);
 
             $online = 0;
             $offline = 0;
             $unknown = 0;
+            $indexOnly = false;
             $serials = [];
 
             foreach ($rows as $row) {
                 $serials[] = $row['serial'];
+                if (str_starts_with($row['serial'], 'PSEUDO:')) {
+                    $indexOnly = true;
+                }
                 if ($row['is_online'] === true) {
                     $online++;
                 } elseif ($row['is_online'] === false) {
@@ -112,13 +124,33 @@ class OltDiscoveryService
                     ->whereNotIn('serial_number', $serials)
                     ->where('is_online', true)
                     ->update(['is_online' => false]);
+
+                // Best-effort: bulk optical command for Rx/Tx power readings.
+                try {
+                    $opticalRaw = $this->applyOpticalData($olt, $ponType);
+                } catch (\Throwable $e) {
+                    $opticalRaw = '[optical] failed: '.$e->getMessage();
+                }
+                if ($opticalRaw !== '') {
+                    $raw = trim($raw."\n\n[optical]\n".$opticalRaw);
+                }
             }
+
+            $raw = mb_strlen($raw) > 4000 ? mb_substr($raw, 0, 4000)."\n… (truncated)" : $raw;
 
             $olt->forceFill(['is_online' => true, 'last_connected_at' => now()])->save();
 
-            $message = $found === 0
-                ? 'Connected (brand: '.$brand.') but no ONUs could be parsed from the CLI output — check the preview below; the command set may need adjusting for this firmware.'
-                : 'Brand: '.ucfirst($brand)." · {$found} ONUs found · {$online} online · {$offline} offline · {$unknown} unknown";
+            if ($found === 0) {
+                $message = 'Connected (brand: '.$brand.') but no ONUs could be parsed — tried '.$tried.' CLI command(s); see the preview below.';
+                if (preg_match('/password\s*:/i', $raw)) {
+                    $message .= ' The device is sitting at a password prompt — an enable password may be required.';
+                }
+            } else {
+                $message = 'Brand: '.ucfirst($brand)." · {$found} ONUs found · {$online} online · {$offline} offline · {$unknown} unknown";
+                if ($indexOnly) {
+                    $message .= ' · index-only (no SN in CLI output)';
+                }
+            }
 
             return [
                 'ok' => true,
@@ -170,9 +202,11 @@ class OltDiscoveryService
 
     /**
      * Try brand-specific (then generic) discovery commands until one parses.
-     * The command set follows the OLT's PON Type (GPON vs EPON).
+     * The command set follows the OLT's PON Type (GPON vs EPON). When no
+     * command carries serials, index-only rows are used as a fallback so the
+     * ONU list still shows up (marked PSEUDO:… until a real SN appears).
      *
-     * @return array{0: list<array{serial: string, pon_port: ?string, onu_id: ?int, is_online: ?bool, rx_power: ?float, raw: string}>, 1: string}
+     * @return array{rows: list<array{serial: string, pon_port: ?string, onu_id: ?int, is_online: ?bool, rx_power: ?float, raw: string}>, raw: string, tried: int}
      */
     protected function discover(string $brand, string $ponType): array
     {
@@ -189,18 +223,87 @@ class OltDiscoveryService
             }
         }
 
-        $lastRaw = '';
+        $attempts = [];
+        $pseudoRows = [];
+
         foreach ($commands as $command) {
             $out = $this->telnet->exec($command);
-            $lastRaw = $out;
+            $attempts[] = '$ '.$command."\n".trim($out);
 
             $rows = self::parseRows($out);
             if (count($rows) > 0) {
-                return [$rows, $out];
+                return ['rows' => $rows, 'raw' => implode("\n\n", $attempts), 'tried' => count($attempts)];
+            }
+
+            if ($pseudoRows === []) {
+                $pseudoRows = self::parseIndexRows($out);
             }
         }
 
-        return [[], $lastRaw];
+        return [
+            'rows' => $pseudoRows,
+            'raw' => implode("\n\n", $attempts),
+            'tried' => count($attempts),
+        ];
+    }
+
+    /**
+     * Run bulk optical commands and write Rx/Tx power onto matching ONUs
+     * (by serial, falling back to PON port + ONU id). Best-effort: returns
+     * the raw CLI attempts for the preview, never throws to the caller's
+     * caller (sync() wraps this in its own try/catch).
+     */
+    protected function applyOpticalData(OltDevice $olt, string $ponType): string
+    {
+        $commands = $ponType === 'epon' ? self::OPTICAL_COMMANDS['epon'] : self::OPTICAL_COMMANDS['gpon'];
+
+        $attempts = [];
+        foreach ($commands as $command) {
+            $out = $this->telnet->exec($command);
+            $attempts[] = '$ '.$command."\n".trim($out);
+
+            $powerRows = self::parsePowerRows($out);
+            if ($powerRows === []) {
+                continue;
+            }
+
+            foreach ($powerRows as $power) {
+                $onu = null;
+
+                if ($power['serial'] !== null) {
+                    $onu = OnuDevice::where('olt_id', $olt->id)
+                        ->where('serial_number', $power['serial'])
+                        ->first();
+                }
+
+                if ($onu === null && $power['pon_port'] !== null && $power['onu_id'] !== null) {
+                    $onu = OnuDevice::where('olt_id', $olt->id)
+                        ->where('pon_port', $power['pon_port'])
+                        ->where('onu_id', (string) $power['onu_id'])
+                        ->first();
+                }
+
+                if ($onu === null) {
+                    continue;
+                }
+
+                $update = [];
+                if ($power['rx_power'] !== null) {
+                    $update['rx_power'] = $power['rx_power'];
+                }
+                if ($power['tx_power'] !== null) {
+                    $update['tx_power'] = $power['tx_power'];
+                }
+
+                if ($update !== []) {
+                    $onu->fill($update)->save();
+                }
+            }
+
+            break; // first optical command that produced readings wins
+        }
+
+        return implode("\n\n", $attempts);
     }
 
     protected static function detectBrand(string $text): string
@@ -266,7 +369,115 @@ class OltDiscoveryService
                     'onu_id' => $onuId,
                     'is_online' => $isOnline,
                     'rx_power' => self::extractRxPower($line),
+                    'tx_power' => self::extractTxPower($line),
                     'raw' => $line,
+                ];
+            }
+        }
+
+        return array_values($rows);
+    }
+
+    /**
+     * Fallback for CLIs whose list output has no serial column (common on
+     * cheap VSOL/clone OLTs): rows keyed by the ONU index, e.g.
+     * "GPON/1/1:1 Enable Online Match". Serials become PSEUDO:index and are
+     * replaced by the real SN as soon as a richer command provides it.
+     *
+     * @return list<array{serial: string, pon_port: ?string, onu_id: ?int, is_online: ?bool, rx_power: ?float, raw: string}>
+     */
+    public static function parseIndexRows(string $output): array
+    {
+        $rows = [];
+
+        foreach (preg_split('/\r?\n/', $output) ?: [] as $line) {
+            $line = trim(preg_replace('/\s+/', ' ', $line));
+
+            if ($line === '' || preg_match('/^(?:--\s*more|more\s*:|\s*[-=_]{3,})/i', $line)) {
+                continue;
+            }
+            if (self::looksLikeError($line)) {
+                continue;
+            }
+
+            if (! preg_match('/\b((?:(?:gpon|epon|pon)\/?\s*)?\d+\/\d+(?:\/\d+)?(?::\d+)?)\b/i', $line, $m)) {
+                continue;
+            }
+
+            [$port, $onuId] = self::extractPortAndId($line);
+            $isOnline = self::extractStatus($line);
+
+            // Index rows need at least a port and an explicit state.
+            if ($port === null || $isOnline === null) {
+                continue;
+            }
+
+            $index = strtoupper(str_replace(' ', '', $m[1]));
+            $serial = 'PSEUDO:'.$index;
+            if ($onuId !== null && ! str_ends_with($index, ':'.$onuId)) {
+                // Include the id column so multiple ONUs on one port stay distinct
+                // (e.g. "0/1/1 1" vs "0/1/1 2").
+                $serial .= ':'.$onuId;
+            }
+
+            if (! isset($rows[$serial])) {
+                $rows[$serial] = [
+                    'serial' => $serial,
+                    'pon_port' => $port,
+                    'onu_id' => $onuId,
+                    'is_online' => $isOnline,
+                    'rx_power' => self::extractRxPower($line),
+                    'tx_power' => self::extractTxPower($line),
+                    'raw' => $line,
+                ];
+            }
+        }
+
+        return array_values($rows);
+    }
+
+    /**
+     * Optical power readings from a bulk `show … optical` command: each line
+     * carries an ONU index/serial plus Rx/Tx dBm values.
+     *
+     * @return list<array{serial: ?string, pon_port: ?string, onu_id: ?int, rx_power: ?float, tx_power: ?float}>
+     */
+    public static function parsePowerRows(string $output): array
+    {
+        $rows = [];
+
+        foreach (preg_split('/\r?\n/', $output) ?: [] as $line) {
+            $line = trim(preg_replace('/\s+/', ' ', $line));
+
+            if ($line === '' || preg_match('/^(?:--\s*more|more\s*:|\s*[-=_]{3,})/i', $line)) {
+                continue;
+            }
+            if (self::looksLikeError($line)) {
+                continue;
+            }
+
+            $rx = self::extractRxPower($line);
+            $tx = self::extractTxPower($line);
+
+            if ($rx === null && $tx === null) {
+                continue;
+            }
+
+            $serial = self::extractSerial($line);
+            [$port, $onuId] = self::extractPortAndId($line);
+
+            if ($serial === null && $port === null) {
+                continue;
+            }
+
+            $key = $serial ?? ($port.':'.$onuId);
+            if (! isset($rows[$key])) {
+                $rows[$key] = [
+                    'serial' => $serial,
+                    'pon_port' => $port,
+                    'onu_id' => $onuId,
+                    'rx_power' => $rx,
+                    'tx_power' => $tx,
                 ];
             }
         }
@@ -367,7 +578,18 @@ class OltDiscoveryService
             return (float) $m[1];
         }
 
-        if (preg_match('/(-?\d+\.\d+)\s*dBm/i', $line, $m)) {
+        // Unlabelled value — only trust it when the line has no TX label
+        // (otherwise "Tx: 2.15 dBm" would leak into rx_power).
+        if (! preg_match('/\btx\b/i', $line) && preg_match('/(-?\d+\.\d+)\s*dBm/i', $line, $m)) {
+            return (float) $m[1];
+        }
+
+        return null;
+    }
+
+    protected static function extractTxPower(string $line): ?float
+    {
+        if (preg_match('/\btx[^-\d]{0,12}(-?\d+\.\d+)/i', $line, $m)) {
             return (float) $m[1];
         }
 
@@ -377,6 +599,19 @@ class OltDiscoveryService
     protected function upsert(OltDevice $olt, array $row): void
     {
         $onu = OnuDevice::where('serial_number', $row['serial'])->first();
+
+        // A real SN for an ONU we only knew by index (PSEUDO:…) → adopt it
+        // instead of creating a duplicate row.
+        if ($onu === null
+            && ! str_starts_with($row['serial'], 'PSEUDO:')
+            && $row['pon_port'] !== null
+            && $row['onu_id'] !== null) {
+            $onu = OnuDevice::where('olt_id', $olt->id)
+                ->where('pon_port', $row['pon_port'])
+                ->where('onu_id', (string) $row['onu_id'])
+                ->where('serial_number', 'like', 'PSEUDO:%')
+                ->first();
+        }
 
         $data = [
             'olt_id' => $olt->id,
@@ -396,6 +631,9 @@ class OltDiscoveryService
         }
         if ($row['rx_power'] !== null) {
             $data['rx_power'] = $row['rx_power'];
+        }
+        if (($row['tx_power'] ?? null) !== null) {
+            $data['tx_power'] = $row['tx_power'];
         }
         if ($row['is_online'] !== null) {
             $data['is_online'] = $row['is_online'];

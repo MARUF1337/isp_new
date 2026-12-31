@@ -43,6 +43,11 @@ class SyncOnus extends Command
                 $this->error($line);
                 $failed++;
             }
+
+            // php artisan minju:sync-onus -v → dump the CLI output when nothing parsed
+            if ((! $result['ok'] || $result['found'] === 0) && ($result['raw'] ?? '') !== '' && $this->output->isVerbose()) {
+                $this->line($result['raw']);
+            }
         }
 
         if ($processed === 0) {

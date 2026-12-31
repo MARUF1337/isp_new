@@ -255,6 +255,179 @@ OUT,
         $this->assertFalse(OnuDevice::where('serial_number', 'HWTCaabbcc02')->firstOrFail()->is_online);
     }
 
+    public function test_sync_falls_back_to_index_rows_when_cli_output_has_no_serials(): void
+    {
+        $olt = $this->olt();
+
+        // VSOL-style list output: only index + state, no SN column.
+        $this->fakeTelnet([
+            'version' => 'VSOL V1600D8 GPON OLT Software',
+            'show onu' => <<<'OUT'
+OnuIndex AdminState  State       MatchState
+GPON/1/1:1  Enable  Online      Match
+GPON/1/1:2  Enable  Offline     Match
+GPON/1/2:1  Enable  Online      Match
+OUT,
+        ]);
+
+        $result = app(OltDiscoveryService::class)->sync($olt);
+
+        $this->assertTrue($result['ok']);
+        $this->assertSame('vsol', $result['brand']);
+        $this->assertSame(3, $result['found']);
+        $this->assertStringContainsString('index-only', $result['message']);
+
+        $onu = OnuDevice::where('serial_number', 'PSEUDO:GPON/1/1:1')->firstOrFail();
+        $this->assertSame('1/1', $onu->pon_port);
+        $this->assertSame('1', $onu->onu_id);
+        $this->assertTrue($onu->is_online);
+
+        $this->assertSame('1/2', OnuDevice::where('serial_number', 'PSEUDO:GPON/1/2:1')->firstOrFail()->pon_port);
+        $this->assertFalse(OnuDevice::where('serial_number', 'PSEUDO:GPON/1/1:2')->firstOrFail()->is_online);
+    }
+
+    public function test_sync_converts_index_rows_to_real_serials_when_a_command_provides_them(): void
+    {
+        $olt = $this->olt();
+        $mode = 'index';
+
+        $mock = $this->mock(TelnetClient::class);
+        $mock->shouldReceive('connect');
+        $mock->shouldReceive('login');
+        $mock->shouldReceive('close');
+        $mock->shouldReceive('lastPrompt')->andReturn('#');
+        $mock->shouldReceive('exec')->andReturnUsing(function (string $command) use (&$mode): string {
+            if (stripos($command, 'version') !== false) {
+                return 'VSOL V1600D8 GPON OLT Software';
+            }
+            if (stripos($command, 'show onu') !== false) {
+                return $mode === 'index'
+                    ? "GPON/1/1:1  Enable  Online      Match\nGPON/1/1:2  Enable  Offline     Match"
+                    : "GPON/1/1:1  Enable  Online      Match  HWTC11223344\nGPON/1/1:2  Enable  Offline     Match  HWTC55667788";
+            }
+
+            return '% Unrecognized command';
+        });
+
+        $service = app(OltDiscoveryService::class);
+
+        $service->sync($olt);
+        $this->assertSame(2, OnuDevice::where('olt_id', $olt->id)->count());
+        $this->assertNotNull(OnuDevice::where('serial_number', 'PSEUDO:GPON/1/1:1')->first());
+
+        // A richer command starts returning serials → rows are adopted, not duplicated.
+        $mode = 'real';
+        $service->sync($olt);
+
+        $this->assertSame(2, OnuDevice::where('olt_id', $olt->id)->count());
+        $this->assertNull(OnuDevice::where('serial_number', 'PSEUDO:GPON/1/1:1')->first());
+
+        $real = OnuDevice::where('serial_number', 'HWTC11223344')->firstOrFail();
+        $this->assertSame('1/1', $real->pon_port);
+        $this->assertSame('1', $real->onu_id);
+        $this->assertTrue($real->is_online);
+    }
+
+    public function test_sync_hints_at_a_password_prompt_when_the_cli_is_stuck(): void
+    {
+        $olt = $this->olt();
+
+        $mock = $this->mock(TelnetClient::class);
+        $mock->shouldReceive('connect');
+        $mock->shouldReceive('login');
+        $mock->shouldReceive('close');
+        $mock->shouldReceive('lastPrompt')->andReturn('>');
+        $mock->shouldReceive('exec')->andReturnUsing(fn (): string => 'Password:');
+
+        $result = app(OltDiscoveryService::class)->sync($olt);
+
+        $this->assertTrue($result['ok']);
+        $this->assertSame(0, $result['found']);
+        $this->assertStringContainsString('no ONUs could be parsed', $result['message']);
+        $this->assertStringContainsString('password prompt', $result['message']);
+    }
+
+    public function test_sync_surfaces_connection_loss_during_commands(): void
+    {
+        $olt = $this->olt();
+
+        $this->mock(TelnetClient::class, function ($mock): void {
+            $mock->shouldReceive('connect');
+            $mock->shouldReceive('login');
+            $mock->shouldReceive('close');
+            $mock->shouldReceive('lastPrompt')->andReturn('#');
+            $mock->shouldReceive('exec')->andThrow(new OltConnectionException('connection closed by device'));
+        });
+
+        $result = app(OltDiscoveryService::class)->sync($olt);
+
+        $this->assertFalse($result['ok']);
+        $this->assertStringContainsString('connection closed by device', $result['message']);
+        $this->assertNull($olt->fresh()->last_connected_at);
+    }
+
+    public function test_sync_pulls_rx_and_tx_power_from_optical_commands(): void
+    {
+        $olt = $this->olt();
+
+        $this->fakeTelnet([
+            'version' => 'VSOL V1600D8 GPON OLT Software',
+            'show onu' => <<<'OUT'
+OnuIndex AdminState  State       MatchState
+GPON/1/1:1  Enable  Online      Match
+GPON/1/1:2  Enable  Offline     Match
+OUT,
+            'gpon onu optical' => <<<'OUT'
+OnuIndex Rx Power  Tx Power
+GPON/1/1:1  Rx: -19.83 dBm  Tx: 2.15 dBm
+GPON/1/1:2  Rx: -24.10 dBm  Tx: 1.80 dBm
+OUT,
+        ]);
+
+        $result = app(OltDiscoveryService::class)->sync($olt);
+
+        $this->assertTrue($result['ok']);
+        $this->assertSame(2, $result['found']);
+        $this->assertStringContainsString('[optical]', $result['raw']);
+
+        $onu = OnuDevice::where('serial_number', 'PSEUDO:GPON/1/1:1')->firstOrFail();
+        $this->assertEqualsWithDelta(-19.83, (float) $onu->rx_power, 0.01);
+        $this->assertEqualsWithDelta(2.15, (float) $onu->tx_power, 0.01);
+
+        $offline = OnuDevice::where('serial_number', 'PSEUDO:GPON/1/1:2')->firstOrFail();
+        $this->assertEqualsWithDelta(-24.10, (float) $offline->rx_power, 0.01);
+        $this->assertFalse($offline->is_online);
+    }
+
+    public function test_parse_power_rows_extracts_rx_and_tx(): void
+    {
+        $rows = OltDiscoveryService::parsePowerRows(<<<'OUT'
+OnuIndex Rx Power Tx Power
+GPON/1/1:1  Rx: -19.83 dBm  Tx: 2.15 dBm
+GPON/1/1:2  -24.10 dBm
+GPON/1/1:3  Tx: 3.00 dBm
+OUT);
+
+        $this->assertCount(3, $rows);
+
+        $this->assertNull($rows[0]['serial']);
+        $this->assertSame('1/1', $rows[0]['pon_port']);
+        $this->assertSame(1, $rows[0]['onu_id']);
+        $this->assertSame(-19.83, $rows[0]['rx_power']);
+        $this->assertSame(2.15, $rows[0]['tx_power']);
+
+        // Unlabelled single dBm → rx only
+        $this->assertSame(-24.10, $rows[1]['rx_power']);
+        $this->assertNull($rows[1]['tx_power']);
+
+        // TX-only line must not leak into rx_power
+        $this->assertNull($rows[2]['rx_power']);
+        $this->assertSame(3.00, $rows[2]['tx_power']);
+
+        // Lines without any power reading produce nothing
+        $this->assertSame([], OltDiscoveryService::parsePowerRows("GPON/1/1:4  Enable  Online  Match"));
+    }
+
     public function test_sync_route_stores_the_result_and_show_page_has_the_button(): void
     {
         $olt = $this->olt();
