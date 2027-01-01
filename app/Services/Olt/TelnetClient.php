@@ -42,6 +42,72 @@ class TelnetClient
         $this->socket = $socket;
         $this->lastPrompt = '';
         $this->closed = false;
+
+        // Negotiate telnet options - refuse all (send WONT) to avoid VTY issues
+        $this->negotiateTelnetOptions();
+    }
+
+    /**
+     * Handle telnet option negotiation - refuse all options (send WONT).
+     * Some VTYs (Aveis) need this to properly process commands with spaces.
+     */
+    protected function negotiateTelnetOptions(): void
+    {
+        if (!is_resource($this->socket)) {
+            return;
+        }
+
+        // Read initial negotiation data
+        $start = microtime(true);
+        while ((microtime(true) - $start) < 1.0) {
+            $read = [$this->socket];
+            $write = null;
+            $except = null;
+            $selected = @stream_select($read, $write, $except, 0, 200000);
+            if ($selected > 0) {
+                $chunk = @fread($this->socket, 8192);
+                if ($chunk === '' || $chunk === false) {
+                    break;
+                }
+                // Respond to any DO/DONT with WONT, WILL/WONT with DONT
+                $this->handleTelnetNegotiation($chunk);
+            } else {
+                break;
+            }
+        }
+    }
+
+    /**
+     * Process telnet IAC negotiations and respond appropriately.
+     * Refuse all options to keep the connection in basic NVT mode.
+     */
+    protected function handleTelnetNegotiation(string $data): void
+    {
+        $response = '';
+        $len = strlen($data);
+        for ($i = 0; $i < $len; $i++) {
+            $byte = ord($data[$i]);
+            if ($byte === 0xFF) { // IAC
+                if ($i + 2 < $len) {
+                    $cmd = ord($data[$i + 1]);
+                    $opt = ord($data[$i + 2]);
+                    // Respond to DO (0xFD) -> WONT (0xFC)
+                    // Respond to DONT (0xFE) -> WONT (0xFC)
+                    // Respond to WILL (0xFB) -> DONT (0xFE)
+                    // Respond to WONT (0xFC) -> DONT (0xFE)
+                    if ($cmd === 0xFD || $cmd === 0xFE) { // DO or DONT
+                        $response .= chr(0xFF).chr(0xFC).chr($opt); // IAC WONT opt
+                    } elseif ($cmd === 0xFB || $cmd === 0xFC) { // WILL or WONT
+                        $response .= chr(0xFF).chr(0xFE).chr($opt); // IAC DONT opt
+                    }
+                    $i += 2;
+                }
+            }
+        }
+        if ($response !== '') {
+            @fwrite($this->socket, $response);
+            @fflush($this->socket);
+        }
     }
 
     /** @throws OltConnectionException */
@@ -135,6 +201,18 @@ class TelnetClient
         $this->requireSocket();
         @fwrite($this->socket, $data);
         @fflush($this->socket);
+
+        // Check for any telnet negotiation responses
+        $read = [$this->socket];
+        $write = null;
+        $except = null;
+        $selected = @stream_select($read, $write, $except, 0, 50000);
+        if ($selected > 0) {
+            $chunk = @fread($this->socket, 8192);
+            if ($chunk !== '' && $chunk !== false) {
+                $this->handleTelnetNegotiation($chunk);
+            }
+        }
     }
 
     /**
