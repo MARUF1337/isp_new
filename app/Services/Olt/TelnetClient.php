@@ -138,25 +138,22 @@ class TelnetClient
     }
 
     /**
-     * Send a command line part-by-part with short pauses: some device VTYs
-     * drop spaces when a whole line arrives in one burst, turning
-     * "show epon onu" into "show epononu" on their side.
+     * Send a command line. Some device VTYs (Aveis) drop spaces between
+     * words, so we send character-by-character with small delays.
      */
     protected function writeLine(string $line): void
     {
-        // Split keeping whitespace tokens so spaces are written explicitly
-        $parts = preg_split('/(\s+)/', $line, -1, PREG_SPLIT_DELIM_CAPTURE);
-        $first = true;
+        $chars = str_split($line);
+        $count = count($chars);
 
-        foreach ($parts as $part) {
-            if ($part === '') {
-                continue;
+        for ($i = 0; $i < $count; $i++) {
+            $this->write($chars[$i]);
+            // Small delay after each char, slightly longer after spaces
+            if ($chars[$i] === ' ') {
+                usleep(50000); // 50ms after space
+            } else {
+                usleep(20000); // 20ms after other chars
             }
-            if (! $first) {
-                usleep(80000); // 80ms delay between parts for picky VTYs
-            }
-            $this->write($part);
-            $first = false;
         }
 
         usleep(50000); // 50ms before Enter
