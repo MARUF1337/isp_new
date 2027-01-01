@@ -148,15 +148,15 @@ class TelnetClient
 
         for ($i = 0; $i < $count; $i++) {
             $this->write($chars[$i]);
-            // Small delay after each char, slightly longer after spaces
+            // Small delay after each char, longer after spaces for slow VTYs
             if ($chars[$i] === ' ') {
-                usleep(50000); // 50ms after space
+                usleep(150000); // 150ms after space — Aveis needs this
             } else {
-                usleep(20000); // 20ms after other chars
+                usleep(50000); // 50ms after other chars
             }
         }
 
-        usleep(50000); // 50ms before Enter
+        usleep(100000); // 100ms before Enter
         $this->write("\r\n");
     }
 
