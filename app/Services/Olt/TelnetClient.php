@@ -139,14 +139,15 @@ class TelnetClient
 
     /**
      * Send a command line. Some device VTYs (Aveis) drop spaces between
-     * words when sent char-by-char. Send the full line at once, then newline.
+     * words when sent char-by-char. Send the full line + newline in one write.
      */
     protected function writeLine(string $line): void
     {
-        // Send entire command at once - works better for Aveis VTY
-        $this->write($line);
-        usleep(200000); // 200ms before Enter
-        $this->write("\r\n");
+        // Send command + newline in ONE write - Aveis VTY needs this
+        $this->requireSocket();
+        @fwrite($this->socket, $line."\r\n");
+        @fflush($this->socket);
+        usleep(200000); // 200ms after sending
     }
 
     /**
