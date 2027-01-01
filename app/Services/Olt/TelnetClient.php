@@ -144,6 +144,7 @@ class TelnetClient
      */
     protected function writeLine(string $line): void
     {
+        // Split keeping whitespace tokens so spaces are written explicitly
         $parts = preg_split('/(\s+)/', $line, -1, PREG_SPLIT_DELIM_CAPTURE);
         $first = true;
 
@@ -152,13 +153,13 @@ class TelnetClient
                 continue;
             }
             if (! $first) {
-                usleep(30000);
+                usleep(80000); // 80ms delay between parts for picky VTYs
             }
             $this->write($part);
             $first = false;
         }
 
-        usleep(20000);
+        usleep(50000); // 50ms before Enter
         $this->write("\r\n");
     }
 
