@@ -21,12 +21,10 @@ class OltDiscoveryService
         'zte' => ['show gpon onu', 'show gpon onu-state', 'show interface gpon-onu'],
         'vsol' => ['show onu', 'show gpon onu', 'show gpon onu-information', 'display onu'],
         'aveis' => [
-            'show onu-info all', 'show onu-version all',
-            'show onu', 'show gpon onu', 'show gpon onu-information', 'show epon onu',
-            'display onu', 'display gpon onu', 'display epon onu',
-            'display ont info', 'display ont auto-find all',
-            'show onu all', 'show onu list', 'show onu brief',
-            'show interface gpon onu', 'show interface epon onu',
+            // Only these EPON commands work on Aveis (tested manually)
+            'show onu-version all',
+            'show onu-info all',
+            // Optical power per ONU: show optical-rssi <pon_port> <onu_id>
         ],
         'cdata' => ['show onu', 'show gpon onu information', 'show gpon onu'],
         'bdcom' => ['show gpon onu', 'show onu'],
@@ -59,11 +57,10 @@ class OltDiscoveryService
         'zte' => ['show epon onu', 'show epon onu-state', 'show interface epon-onu'],
         'vsol' => ['show epon onu', 'show epon onu-information', 'display epon onu'],
         'aveis' => [
-            'show onu-info all', 'show onu-version all',
-            'show epon onu', 'show epon onu-information', 'show onu',
-            'display epon onu', 'display onu',
-            'show epon state', 'show epon onu-information',
-            'show onu all', 'show onu list', 'show onu brief',
+            // Only these EPON commands work on Aveis (tested manually)
+            'show onu-version all',
+            'show onu-info all',
+            // Optical power per ONU: show optical-rssi <pon_port> <onu_id>
         ],
         'cdata' => ['show epon onu', 'show epon onu-information', 'show onu'],
         'bdcom' => ['show epon onu', 'show onu'],
