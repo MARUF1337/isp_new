@@ -20,7 +20,7 @@ class OltDiscoveryService
         'huawei' => ['display ont info', 'display gpon onu-state', 'display ont autofind all'],
         'zte' => ['show gpon onu', 'show gpon onu-state', 'show interface gpon-onu'],
         'vsol' => ['show onu', 'show gpon onu', 'show gpon onu-information', 'display onu'],
-        'aveis' => ['show onu-info', 'show onu-version', 'show gpon onu', 'show gpon onu all', 'show gpon onu-information', 'show gpon onu-state', 'display onu'],
+        'aveis' => ['show onu-info all', 'show onu-version all'],
         'cdata' => ['show onu', 'show gpon onu information', 'show gpon onu'],
         'bdcom' => ['show gpon onu', 'show onu'],
         'fiberhome' => ['show onu', 'display onu', 'show gpon onu'],
@@ -51,7 +51,7 @@ class OltDiscoveryService
         'huawei' => ['display epon onu-info', 'display epon onu-state', 'display epon onu-information'],
         'zte' => ['show epon onu', 'show epon onu-state', 'show interface epon-onu'],
         'vsol' => ['show epon onu', 'show epon onu-information', 'display epon onu'],
-        'aveis' => ['show onu-info', 'show onu-version'],
+        'aveis' => ['show onu-info all', 'show onu-version all'],
         'cdata' => ['show epon onu', 'show epon onu-information', 'show onu'],
         'bdcom' => ['show epon onu', 'show onu'],
         'fiberhome' => ['show epon onu', 'display epon onu', 'show onu'],
@@ -377,43 +377,54 @@ class OltDiscoveryService
         return ['raw' => implode("\n\n", $attempts), 'updated' => $updated];
     }
 
-    /** Try slot-specific optical commands for devices that require them (Aveis) */
+    /**
+     * Per-ONU optical query for devices like Aveis that need
+     * `show optical-rssi <pon_port> <onu_id>` for each ONU individually.
+     *
+     * @return array{raw: string, updated: int}
+     */
     protected function applyBulkOpticalWithSlot(OltDevice $olt): array
     {
         $attempts = [];
         $updated = 0;
 
-        foreach (self::OPTICAL_WITH_SLOT as $command) {
-            foreach (range(1, 4) as $slot) {
-                $fullCommand = $command.' '.$slot;
+        // Get distinct PON ports from existing ONUs
+        $ports = OnuDevice::where('olt_id', $olt->id)
+            ->distinct()
+            ->pluck('pon_port')
+            ->filter()
+            ->values();
+
+        foreach ($ports as $port) {
+            // Get ONUs on this port
+            $onus = OnuDevice::where('olt_id', $olt->id)
+                ->where('pon_port', $port)
+                ->get();
+
+            foreach ($onus as $onu) {
+                $cmd = 'show optical-rssi '.$port.' '.$onu->onu_id;
+
                 try {
-                    $out = $this->telnet->exec($fullCommand);
+                    $out = $this->telnet->exec($cmd);
                 } catch (\Throwable $e) {
                     continue;
                 }
 
-                $attempts[] = '$ '.$fullCommand."\n".trim($out);
+                $attempts[] = '$ '.$cmd."\n".trim($out);
                 $powerRows = self::parsePowerRows($out);
 
-                if ($powerRows !== []) {
-                    foreach ($powerRows as $power) {
-                        $onu = $this->findOnuByPower($power, $olt);
-                        if ($onu === null) {
-                            continue;
-                        }
+                foreach ($powerRows as $power) {
+                    $update = [];
+                    if ($power['rx_power'] !== null) {
+                        $update['rx_power'] = $power['rx_power'];
+                    }
+                    if ($power['tx_power'] !== null) {
+                        $update['tx_power'] = $power['tx_power'];
+                    }
 
-                        $update = [];
-                        if ($power['rx_power'] !== null) {
-                            $update['rx_power'] = $power['rx_power'];
-                        }
-                        if ($power['tx_power'] !== null) {
-                            $update['tx_power'] = $power['tx_power'];
-                        }
-
-                        if ($update !== []) {
-                            $onu->fill($update)->save();
-                            $updated++;
-                        }
+                    if ($update !== []) {
+                        $onu->fill($update)->save();
+                        $updated++;
                     }
                 }
             }
