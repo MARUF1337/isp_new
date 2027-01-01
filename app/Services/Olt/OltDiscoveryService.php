@@ -20,7 +20,7 @@ class OltDiscoveryService
         'huawei' => ['display ont info', 'display gpon onu-state', 'display ont autofind all'],
         'zte' => ['show gpon onu', 'show gpon onu-state', 'show interface gpon-onu'],
         'vsol' => ['show onu', 'show gpon onu', 'show gpon onu-information', 'display onu'],
-        'aveis' => ['show onu-info', 'show onu-version', 'show onu information', 'show onu state', 'show gpon onu', 'show gpon onu all', 'show gpon onu-information', 'show gpon onu-state', 'display onu'],
+        'aveis' => ['show onu-info', 'show onu-version', 'show gpon onu', 'show gpon onu all', 'show gpon onu-information', 'show gpon onu-state', 'display onu'],
         'cdata' => ['show onu', 'show gpon onu information', 'show gpon onu'],
         'bdcom' => ['show gpon onu', 'show onu'],
         'fiberhome' => ['show onu', 'display onu', 'show gpon onu'],
@@ -33,9 +33,12 @@ class OltDiscoveryService
      * succeeds, so the ONU table can show real power readings.
      */
     protected const OPTICAL_COMMANDS = [
-        'gpon' => ['show gpon onu optical', 'show onu optical', 'display ont optical-info', 'show gpon onu optical-power', 'display gpon onu optical', 'show optical-diag', 'show optical-rssi'],
-        'epon' => ['show epon onu optical', 'show onu optical', 'display epon onu optical-info', 'show epon onu optical-power', 'show optical-diag', 'show optical-rssi'],
+        'gpon' => ['show gpon onu optical', 'show onu optical', 'display ont optical-info', 'show gpon onu optical-power', 'display gpon onu optical', 'show optical-diag', 'show optical-rssi', 'optical-diag', 'optical-rssi'],
+        'epon' => ['show epon onu optical', 'show onu optical', 'display epon onu optical-info', 'show epon onu optical-power', 'show optical-diag', 'show optical-rssi', 'optical-diag', 'optical-rssi'],
     ];
+
+    /** Commands requiring a board/slot argument (tried after generic commands fail) */
+    protected const OPTICAL_WITH_SLOT = ['show optical-diag', 'show optical-rssi', 'optical-diag', 'optical-rssi'];
 
     /** Max ONUs queried for `ctc opm_diag` in a single EPON sync run. */
     protected const EPON_OPTICAL_BATCH = 40;
@@ -48,7 +51,7 @@ class OltDiscoveryService
         'huawei' => ['display epon onu-info', 'display epon onu-state', 'display epon onu-information'],
         'zte' => ['show epon onu', 'show epon onu-state', 'show interface epon-onu'],
         'vsol' => ['show epon onu', 'show epon onu-information', 'display epon onu'],
-        'aveis' => ['show onu-info', 'show onu-version', 'show onu state', 'show onu information'],
+        'aveis' => ['show onu-info', 'show onu-version'],
         'cdata' => ['show epon onu', 'show epon onu-information', 'show onu'],
         'bdcom' => ['show epon onu', 'show onu'],
         'fiberhome' => ['show epon onu', 'display epon onu', 'show onu'],
@@ -285,19 +288,31 @@ class OltDiscoveryService
     {
         $bulk = $this->applyBulkOptical($olt, $ponType);
 
-        if ($bulk['updated'] > 0 || $ponType !== 'epon') {
+        if ($bulk['updated'] > 0) {
+            return $bulk;
+        }
+
+        // Try slot-specific optical commands for devices like Aveis
+        $withSlot = $this->applyBulkOpticalWithSlot($olt);
+        if ($withSlot['updated'] > 0) {
+            return [
+                'raw' => trim($bulk['raw']."\n\n".$withSlot['raw']),
+                'updated' => $withSlot['updated'],
+            ];
+        }
+
+        if ($ponType !== 'epon') {
             return $bulk;
         }
 
         // EPON fallback (VSOL-style): per-ONU optical diagnostics inside the
-        // PON interface view — only when no bulk command (e.g. the Aveis
-        // `show optical-diag`) produced readings:
+        // PON interface view — only when no bulk command produced readings:
         //   interface epon 0/1
         //   show onu 52 ctc opm_diag
         $perOnu = $this->applyEponOptical($olt);
 
         return [
-            'raw' => trim($bulk['raw']."\n\n".$perOnu['raw']),
+            'raw' => trim($bulk['raw']."\n\n".$withSlot['raw']."\n\n".$perOnu['raw']),
             'updated' => $perOnu['updated'],
         ];
     }
@@ -360,6 +375,70 @@ class OltDiscoveryService
         }
 
         return ['raw' => implode("\n\n", $attempts), 'updated' => $updated];
+    }
+
+    /** Try slot-specific optical commands for devices that require them (Aveis) */
+    protected function applyBulkOpticalWithSlot(OltDevice $olt): array
+    {
+        $attempts = [];
+        $updated = 0;
+
+        foreach (self::OPTICAL_WITH_SLOT as $command) {
+            foreach (range(1, 4) as $slot) {
+                $fullCommand = $command.' '.$slot;
+                try {
+                    $out = $this->telnet->exec($fullCommand);
+                } catch (\Throwable $e) {
+                    continue;
+                }
+
+                $attempts[] = '$ '.$fullCommand."\n".trim($out);
+                $powerRows = self::parsePowerRows($out);
+
+                if ($powerRows !== []) {
+                    foreach ($powerRows as $power) {
+                        $onu = $this->findOnuByPower($power, $olt);
+                        if ($onu === null) {
+                            continue;
+                        }
+
+                        $update = [];
+                        if ($power['rx_power'] !== null) {
+                            $update['rx_power'] = $power['rx_power'];
+                        }
+                        if ($power['tx_power'] !== null) {
+                            $update['tx_power'] = $power['tx_power'];
+                        }
+
+                        if ($update !== []) {
+                            $onu->fill($update)->save();
+                            $updated++;
+                        }
+                    }
+                }
+            }
+        }
+
+        return ['raw' => implode("\n\n", $attempts), 'updated' => $updated];
+    }
+
+    /** Find ONU by power row (serial or port/id) */
+    protected function findOnuByPower(array $power, OltDevice $olt): ?OnuDevice
+    {
+        if ($power['serial'] !== null) {
+            return OnuDevice::where('olt_id', $olt->id)
+                ->where('serial_number', $power['serial'])
+                ->first();
+        }
+
+        if ($power['pon_port'] !== null && $power['onu_id'] !== null) {
+            return OnuDevice::where('olt_id', $olt->id)
+                ->where('pon_port', $power['pon_port'])
+                ->where('onu_id', (string) $power['onu_id'])
+                ->first();
+        }
+
+        return null;
     }
 
     /**

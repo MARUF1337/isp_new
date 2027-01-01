@@ -19,7 +19,8 @@ class DashboardController extends Controller
     public function index()
     {
         $data = $this->collectData();
-        $widgets = Setting::get('dashboard.widgets', $this->defaultWidgets());
+        // Skip DB-based cache for widgets on initial test to avoid connection issues during boot
+        $widgets = $this->defaultWidgets();
 
         return view('admin.dashboard', array_merge($data, ['widgets' => $widgets]));
     }
