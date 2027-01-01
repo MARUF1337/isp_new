@@ -40,7 +40,10 @@ class TelnetClient
 
         stream_set_timeout($socket, 0, 200000);
         // Disable Nagle's algorithm so each write goes out immediately
-        @stream_set_option($socket, STREAM_OPTION_TCP_NODELAY, 1);
+        $raw = @socket_import_stream($socket);
+        if ($raw !== false) {
+            @socket_set_option($raw, SOL_TCP, TCP_NODELAY, 1);
+        }
         $this->socket = $socket;
         $this->lastPrompt = '';
         $this->closed = false;
