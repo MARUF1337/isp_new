@@ -43,21 +43,22 @@ class TelnetClient
         $this->lastPrompt = '';
         $this->closed = false;
 
-        // Negotiate telnet options - refuse all (send WONT) to avoid VTY issues
-        $this->negotiateTelnetOptions();
+        // Brief pause to let server send initial banner/negotiation
+        usleep(500000); // 500ms
+        // Drain any initial telnet negotiation data without responding
+        $this->drainInitialData();
     }
 
     /**
-     * Handle telnet option negotiation - refuse all options (send WONT).
-     * Some VTYs (Aveis) need this to properly process commands with spaces.
+     * Drain initial telnet negotiation data from server without responding.
+     * Some VTYs send options; we just ignore them (stay in default NVT mode).
      */
-    protected function negotiateTelnetOptions(): void
+    protected function drainInitialData(): void
     {
         if (!is_resource($this->socket)) {
             return;
         }
 
-        // Read initial negotiation data
         $start = microtime(true);
         while ((microtime(true) - $start) < 1.0) {
             $read = [$this->socket];
@@ -69,8 +70,7 @@ class TelnetClient
                 if ($chunk === '' || $chunk === false) {
                     break;
                 }
-                // Respond to any DO/DONT with WONT, WILL/WONT with DONT
-                $this->handleTelnetNegotiation($chunk);
+                // Just discard - don't respond to negotiations
             } else {
                 break;
             }
@@ -78,36 +78,13 @@ class TelnetClient
     }
 
     /**
-     * Process telnet IAC negotiations and respond appropriately.
-     * Refuse all options to keep the connection in basic NVT mode.
+     * Process telnet IAC negotiations - currently just strips them.
+     * We don't respond to avoid breaking picky VTYs (Aveis).
      */
     protected function handleTelnetNegotiation(string $data): void
     {
-        $response = '';
-        $len = strlen($data);
-        for ($i = 0; $i < $len; $i++) {
-            $byte = ord($data[$i]);
-            if ($byte === 0xFF) { // IAC
-                if ($i + 2 < $len) {
-                    $cmd = ord($data[$i + 1]);
-                    $opt = ord($data[$i + 2]);
-                    // Respond to DO (0xFD) -> WONT (0xFC)
-                    // Respond to DONT (0xFE) -> WONT (0xFC)
-                    // Respond to WILL (0xFB) -> DONT (0xFE)
-                    // Respond to WONT (0xFC) -> DONT (0xFE)
-                    if ($cmd === 0xFD || $cmd === 0xFE) { // DO or DONT
-                        $response .= chr(0xFF).chr(0xFC).chr($opt); // IAC WONT opt
-                    } elseif ($cmd === 0xFB || $cmd === 0xFC) { // WILL or WONT
-                        $response .= chr(0xFF).chr(0xFE).chr($opt); // IAC DONT opt
-                    }
-                    $i += 2;
-                }
-            }
-        }
-        if ($response !== '') {
-            @fwrite($this->socket, $response);
-            @fflush($this->socket);
-        }
+        // Currently we don't respond to negotiations - just strip IAC sequences in clean()
+        // This avoids "no response from device" errors on picky VTYs
     }
 
     /** @throws OltConnectionException */
@@ -201,18 +178,6 @@ class TelnetClient
         $this->requireSocket();
         @fwrite($this->socket, $data);
         @fflush($this->socket);
-
-        // Check for any telnet negotiation responses
-        $read = [$this->socket];
-        $write = null;
-        $except = null;
-        $selected = @stream_select($read, $write, $except, 0, 50000);
-        if ($selected > 0) {
-            $chunk = @fread($this->socket, 8192);
-            if ($chunk !== '' && $chunk !== false) {
-                $this->handleTelnetNegotiation($chunk);
-            }
-        }
     }
 
     /**
