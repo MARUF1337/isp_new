@@ -39,6 +39,8 @@ class TelnetClient
         }
 
         stream_set_timeout($socket, 0, 200000);
+        // Disable Nagle's algorithm so each write goes out immediately
+        @stream_set_option($socket, STREAM_OPTION_TCP_NODELAY, 1);
         $this->socket = $socket;
         $this->lastPrompt = '';
         $this->closed = false;
@@ -181,19 +183,21 @@ class TelnetClient
     }
 
     /**
-     * Send a command line. Some device VTYs (Aveis) drop spaces.
-     * Send the whole line at once, then a bare CR to execute.
+     * Send a command line. Aveis VTY drops spaces. Send character-by-character
+     * with TCP_NODELAY so each byte goes as its own packet.
      */
     protected function writeLine(string $line): void
     {
         $this->requireSocket();
 
-        // Send whole command at once
-        @fwrite($this->socket, $line);
-        @fflush($this->socket);
-        usleep(100000); // 100ms gap
+        $len = strlen($line);
+        for ($i = 0; $i < $len; $i++) {
+            @fwrite($this->socket, $line[$i]);
+            @fflush($this->socket);
+            usleep(30000); // 30ms between chars
+        }
 
-        // Send carriage return only (no line feed)
+        usleep(50000);
         @fwrite($this->socket, "\r");
         @fflush($this->socket);
     }
