@@ -149,7 +149,7 @@
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Brand</label>
                 <select name="brand" class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900 text-sm">
                     <option value="">— Select —</option>
-                    @foreach(['Huawei', 'ZTE', 'VSOL', 'C-Data', 'BDCOM', 'Other'] as $b)<option value="{{ $b }}" @selected(old('brand', $olt->brand) === $b)>{{ $b }}</option>@endforeach
+                    @foreach(['Huawei', 'ZTE', 'VSOL', 'C-Data', 'BDCOM', 'AVEIS', 'Other'] as $b)<option value="{{ $b }}" @selected(old('brand', $olt->brand) === $b)>{{ $b }}</option>@endforeach
                 </select>
             </div>
             <div>
